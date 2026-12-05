@@ -540,7 +540,7 @@
     "docs:dev": "cd site && bun install && bun run dev",
     "docs:build": "cd site && bun install && bun run build",
     "docs:preview": "cd site && bun run preview",
-    "release": "changelogen --release --push"
+    "release": "changelogen --release --push --no-open --no-github"
   },
   "dependencies": {
     "valibot": "^1.0.0"
