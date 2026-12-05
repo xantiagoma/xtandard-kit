@@ -39,6 +39,7 @@ import type {
   StorageChangeEvent,
   WatchableKvStorage,
 } from "./contract.ts";
+import { once } from "./util.ts";
 
 /**
  * How {@link createFileStorage} treats leaves in the legacy (pre-encoding, raw segment) layout:
@@ -331,7 +332,7 @@ export function createFileStorage(options: FileStorageOptions): FileKvStorage {
           eventType === "rename" && !existsSync(full) ? "remove" : "update";
         callback({ type, key: leaf.key });
       });
-      return () => watcher.close();
+      return once(() => watcher.close());
     },
   };
 }

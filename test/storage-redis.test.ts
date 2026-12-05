@@ -58,6 +58,31 @@ describe("redis driver (fake client)", () => {
     expect(c.patterns).toEqual(["__keyspace@*__:app:a\\[b\\]\\*\\?\\\\/*"]);
   });
 
+  test("watch unsubscribe is idempotent: one disconnect, a second call is a no-op", async () => {
+    const c = fakeRedis();
+    const disconnects: number[] = [];
+    const duplicate = c.duplicate.bind(c);
+    c.duplicate = () => {
+      const sub = duplicate();
+      const pSubscribe = sub.pSubscribe.bind(sub);
+      sub.pSubscribe = async (pattern, listener) => {
+        await pSubscribe(pattern, listener);
+        const disconnect = sub.disconnect.bind(sub);
+        sub.disconnect = () => {
+          disconnects.push(1);
+          return disconnect();
+        };
+      };
+      return sub;
+    };
+    const storage = createRedisStorage({ client: asClient(c) });
+    const off = await storage.watch("p/", () => {});
+    off();
+    off(); // node-redis rejects a second disconnect() ("The client is closed")
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(disconnects).toHaveLength(1);
+  });
+
   test("values are canonical JSON strings", async () => {
     const c = fakeRedis();
     await createRedisStorage({ client: asClient(c) }).setItem("k", { b: 1, a: [{ d: 1, c: 2 }] });

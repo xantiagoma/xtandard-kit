@@ -44,3 +44,21 @@ export const escapeRedisGlob = (literal: string): string =>
 /** Escape a literal string for embedding in a regular expression. */
 export const escapeRegex = (literal: string): string =>
   literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Make an unsubscribe function idempotent: the first call runs `off` (and its result, possibly a
+ * Promise, is returned to every later call); later calls never run it again. A `watch` contract
+ * guarantee (callers may unsubscribe twice, e.g. a `close()` racing a pending subscription), and
+ * some clients throw on a second disconnect (node-redis: "The client is closed").
+ */
+export function once<T>(off: () => T): () => T {
+  let called = false;
+  let result: T;
+  return () => {
+    if (!called) {
+      called = true;
+      result = off();
+    }
+    return result;
+  };
+}
