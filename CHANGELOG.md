@@ -5,6 +5,31 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements.
 
+## v0.1.2
+
+A storage fix. Backwards compatible; products pick it up through `^0.1` (refresh lockfiles).
+**Rebuild images:** entitlements (`docker.yml` with `refresh-kit: true`).
+
+### Fixed
+
+- **storage, `watch` unsubscribe (en; any product that watches Redis storage):** calling a watch's
+  unsubscribe twice made the Redis driver call `disconnect()` on an already closed subscriber, and
+  node-redis rejects that with "The client is closed" (an unhandled rejection). Entitlements'
+  engine `close()` unsubscribes twice, so every `close()` over Redis storage hit it. Unsubscribe
+  functions from the Redis and file drivers and from `withWatch()` now run once; later calls are
+  no-ops. Found by `@xtandard/permissions` (#32).
+
+### Tests
+
+- The conformance suite gains **"unsubscribing twice is a no-op"** for every watchable driver, so
+  each product's suite holds its wrapped drivers to it. The fake Redis subscriber
+  (`storage/testing`) rejects a second `disconnect()` like node-redis.
+
+### Docs
+
+- `docs/REPORT.md`: the final migration report (#30), listed in the site manifest (#31);
+  `docs/STORAGE.md`: the conformance runner closes each case's storage (#29).
+
 ## v0.1.1
 
 Fixes and additions found by migrating the five products onto the kit. Backwards compatible.
