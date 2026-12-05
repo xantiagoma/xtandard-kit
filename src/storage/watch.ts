@@ -16,6 +16,7 @@
  */
 
 import type { KvStorage, StorageChangeEvent, WatchableKvStorage } from "./contract.ts";
+import { once } from "./util.ts";
 
 /**
  * A change source. Called with a `notify` callback: wire your source to invoke it (optionally with
@@ -65,7 +66,8 @@ export function withWatch<S extends KvStorage>(
         if (key !== undefined && key !== "" && !key.startsWith(prefix)) return;
         callback({ type: "update", key: key || prefix });
       };
-      return Promise.resolve(subscribe(notify));
+      // The source's unsubscribe may not tolerate a second call; the watch contract requires it.
+      return Promise.resolve(subscribe(notify)).then((off) => once(off));
     },
   });
   return watchable;

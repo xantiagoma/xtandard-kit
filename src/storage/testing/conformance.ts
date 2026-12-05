@@ -636,6 +636,23 @@ export const watchCases: ConformanceCase[] = [
       expect(events.length).toBe(0);
     },
   },
+  {
+    name: "unsubscribing twice is a no-op",
+    async run({ storage, key, expect, settle, options }) {
+      const ms = settleMs(options);
+      const watchable = requireWatchable(storage);
+      const events: StorageChangeEvent[] = [];
+      const off = await watchable.watch(key("twice", ""), (e) => events.push(e));
+      await settle(ms);
+      await off();
+      // A second call (e.g. close() racing a pending subscription) must neither throw nor reject.
+      await off();
+      await settle(ms);
+      await watchable.setItem(key("twice", "a"), 1);
+      await settle(ms);
+      expect(events.length).toBe(0);
+    },
+  },
 ];
 
 /**

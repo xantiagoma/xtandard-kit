@@ -35,7 +35,7 @@ import type {
   StorageChangeEvent,
   WatchableKvStorage,
 } from "./contract.ts";
-import { escapeRedisGlob } from "./util.ts";
+import { escapeRedisGlob, once } from "./util.ts";
 
 const SUBPATH = "@xtandard/kit/storage/redis";
 
@@ -376,9 +376,10 @@ export function createRedisKvStorage(options: RedisKvStorageOptions): RedisKvSto
         if (!key.startsWith(prefix)) return;
         callback({ type: event === "del" || event === "expired" ? "remove" : "update", key });
       });
-      return () => {
+      // Idempotent: node-redis rejects a second disconnect() ("The client is closed").
+      return once(() => {
         void subscriber.disconnect();
-      };
+      });
     },
 
     close: connection.close,

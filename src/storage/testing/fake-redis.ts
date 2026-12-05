@@ -161,7 +161,11 @@ function makeFakeRedis(options: FakeRedisOptions): RedisLike & {
         patterns.push(pattern);
         const entry = { re: globToRegExp(pattern), listener };
         subs.add(entry);
+        let open = true;
+        // Like node-redis: disconnecting a closed client rejects with "The client is closed".
         this.disconnect = async () => {
+          if (!open) throw new Error("The client is closed");
+          open = false;
           subs.delete(entry);
         };
       },
