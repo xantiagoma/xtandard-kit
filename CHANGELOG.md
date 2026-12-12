@@ -3,22 +3,24 @@
 All notable changes to `@xtandard/kit` are documented here. The project uses ZeroVer (`0.x`): a
 MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition (ADR 0007). Each
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
-en = entitlements.
+en = entitlements, ev = events.
 
-## Unreleased
+## v0.1.3
 
-Backwards-compatible additions; products pick them up through `^0.1`.
+Backwards-compatible additions (ADR 0007: PATCH); products pick them up through `^0.1` (refresh
+lockfiles). `api-surface --diff` against 0.1.2: 15 added, 0 removed. No image rebuild needed:
+nothing changes until a product switches to the new helpers.
 
 ### Added
 
-- **`@xtandard/kit/server/request-meta` (li, ev = events):** the request-metadata helpers both
+- **`@xtandard/kit/server/request-meta` (li, ev):** the request-metadata helpers both
   traffic-recording products had copies of: `isBot` / `isPreviewBot` and the pattern lists,
   `clientIp` (forwarding headers only with `trustProxy`; links' behaviour is
   `{ trustProxy: true }`), `protectIp` with `drop | truncate | hash | keep | full`, `hashIp`
   (optional `scope`: events scopes by project, links doesn't), `truncateIp`, `dailySalt`,
   `sha256Hex`, `normalizeIp`, `optedOut`, the geo port (`headerGeo`, `cloudflareGeo`,
   `lookupGeo`, the Cloudflare / Vercel / CloudFront / Fastly header sets) and `parseUserAgent`.
-  See `docs/REQUEST_META.md`.
+  See `docs/REQUEST_META.md` (#37).
 - **The socket address reaches handlers (all products; li and ev read it):** every adapter
   and `startServer` now call the handler as `fetch(request, info)`, with `info.ip` the peer's
   socket address. That is Bun's `server.requestIP`, Node's `req.socket.remoteAddress`, Express's
@@ -27,7 +29,7 @@ Backwards-compatible additions; products pick them up through `^0.1`.
   `createPanelHandler` passes it to `api(request, path, info)`, and the router exposes it as
   `call.info`. New exports: `ConnectionInfo`, `connectionInfo`, `nodeConnectionInfo`,
   `bunConnectionInfo`, `expressConnectionInfo`, `honoConnectionInfo`, and `HonoHandlerOptions`
-  (`ip` override).
+  (`ip` override) (#38).
 
 ### Fixed (in the moved code; reaches each product when it switches)
 
