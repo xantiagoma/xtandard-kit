@@ -5,6 +5,23 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements, ev = events.
 
+## Unreleased
+
+### Fixed
+
+- **The Drizzle MySQL storage works on MariaDB (ev, li, and any product on MariaDB).** `setItem`
+  and `compareAndSwap` used `CAST(… AS JSON)`, which MariaDB lacks, so every write failed with a
+  syntax error. The driver now detects MariaDB on the first such error, or takes
+  `mysqlServer: "mariadb"`, and uses statements without the cast: a trailing-space collision
+  keeps the stored row and throws `KeyCollisionError`, and swaps compare canonical JSON text.
+  MySQL statements, and the stored format on both, are unchanged. The conformance suite now runs
+  on MariaDB 11 in CI (`MARIADB_URL`; the reusable `ci.yml` takes an optional `mariadb-image`).
+- **`truncateIp` fails closed (li, ev).** A value that is not an IP address used to be returned
+  unchanged, so `protectIp(…, "truncate")` and links' `privacy.ip: "truncate"` could store it raw.
+  It now returns `undefined` (nothing is stored). Whitespace, `[…]` brackets and an IPv6 zone
+  (`fe80::1%eth0`) are stripped first, so those addresses still truncate. Its return type is now
+  `string | undefined`. Rebuild images to pick up this privacy fix.
+
 ## v0.1.3
 
 Backwards-compatible additions (ADR 0007: PATCH); products pick them up through `^0.1` (refresh
