@@ -161,6 +161,39 @@ export interface ShellTab {
   match?: (location: string) => boolean;
 }
 
+/** Header widths for {@link ShellFrameProps.stackBelow}. */
+export type ShellStackBreakpoint = "sm" | "md" | "lg";
+
+// Container-query classes per breakpoint, spelled out so Tailwind sees each one. `brand`: on the
+// stacked layout the brand takes the row's free space and truncates its title. `controls`: the
+// switcher + headerExtra wrapper is `display: contents` (its children sit in the header row) until
+// the header is narrower than the breakpoint, then it is its own full-width, wrapping row.
+// `status`: the badges and toggle stay on the brand row, pushed right. `slash`: the separator only
+// makes sense beside the brand.
+const STACK: Record<
+  ShellStackBreakpoint,
+  { brand: string; controls: string; status: string; slash: string }
+> = {
+  sm: {
+    brand: "@max-[40rem]/shell:flex-1",
+    controls: "@max-[40rem]/shell:order-last @max-[40rem]/shell:flex @max-[40rem]/shell:basis-full",
+    status: "@max-[40rem]/shell:ml-auto",
+    slash: "@max-[40rem]/shell:hidden",
+  },
+  md: {
+    brand: "@max-[48rem]/shell:flex-1",
+    controls: "@max-[48rem]/shell:order-last @max-[48rem]/shell:flex @max-[48rem]/shell:basis-full",
+    status: "@max-[48rem]/shell:ml-auto",
+    slash: "@max-[48rem]/shell:hidden",
+  },
+  lg: {
+    brand: "@max-[64rem]/shell:flex-1",
+    controls: "@max-[64rem]/shell:order-last @max-[64rem]/shell:flex @max-[64rem]/shell:basis-full",
+    status: "@max-[64rem]/shell:ml-auto",
+    slash: "@max-[64rem]/shell:hidden",
+  },
+};
+
 /** Props for {@link ShellFrame}. */
 export interface ShellFrameProps {
   /** Wordmark next to the mark (and the logo's alt text). */
@@ -181,6 +214,12 @@ export interface ShellFrameProps {
   portalLabel?: React.ReactNode;
   /** Extra header content, before the badges. */
   headerExtra?: React.ReactNode;
+  /**
+   * Header width (not viewport: an embed in a narrow column counts) below which `switcher` and
+   * `headerExtra` leave the brand row for their own wrapping row: `"sm"` 640px, `"md"` 768px
+   * (default), `"lg"` 1024px. Pick the width at which your controls stop fitting beside the brand.
+   */
+  stackBelow?: ShellStackBreakpoint;
   /** Show the theme toggle; defaults to whether the theme provider owns the theme. */
   showThemeToggle?: boolean;
   /** Navigation tabs; the bar is hidden when there is at most one. */
@@ -208,6 +247,7 @@ export function ShellFrame({
   portal,
   portalLabel = "Portal",
   headerExtra,
+  stackBelow = "md",
   showThemeToggle,
   tabs = [],
   onNavigate,
@@ -227,14 +267,17 @@ export function ShellFrame({
     );
   }
 
+  const stack = STACK[stackBelow];
   const brand = logoUrl ? (
-    <img src={logoUrl} alt={title} className="h-7 max-w-[320px] object-contain" />
+    <img src={logoUrl} alt={title} className="h-7 min-w-0 max-w-[320px] object-contain" />
   ) : (
     <>
-      {brandMark}
-      <span className="text-sm font-semibold tracking-tight">{title}</span>
+      {brandMark ? <span className="flex shrink-0 items-center">{brandMark}</span> : null}
+      <span className="min-w-0 truncate text-sm font-semibold tracking-tight">{title}</span>
     </>
   );
+  const brandClass = cn("flex min-w-16 items-center gap-2", stack.brand);
+  const hasControls = Boolean(switcher) || Boolean(headerExtra);
 
   return (
     <div
@@ -243,35 +286,65 @@ export function ShellFrame({
         className,
       )}
     >
-      <header className="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:px-6">
+      <header className="@container/shell sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
+        {/* One row while everything fits; it wraps instead of squeezing the controls. */}
+        <div
+          data-testid="shell-header"
+          className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6"
+        >
           {onBrandClick ? (
             <a
               href="#"
               data-testid="shell-brand"
+              title={title}
               onClick={(e) => {
                 e.preventDefault();
                 onBrandClick();
               }}
-              className="flex shrink-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={cn(
+                brandClass,
+                "rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              )}
             >
               {brand}
             </a>
           ) : (
-            <div data-testid="shell-brand" className="flex shrink-0 items-center gap-2">
+            <div data-testid="shell-brand" title={title} className={brandClass}>
               {brand}
             </div>
           )}
 
-          {switcher ? (
-            <>
-              <span className="select-none text-border">/</span>
-              {switcher}
-            </>
+          {hasControls ? (
+            <div
+              data-testid="shell-controls"
+              className={cn(
+                "contents flex-wrap items-center gap-x-3 gap-y-2 [&_[role=combobox]]:min-w-32",
+                stack.controls,
+              )}
+            >
+              {switcher ? (
+                <div
+                  data-testid="shell-switcher"
+                  className="flex min-w-0 flex-wrap items-center gap-2"
+                >
+                  <span className={cn("select-none text-border", stack.slash)}>/</span>
+                  {switcher}
+                </div>
+              ) : null}
+              {headerExtra ? (
+                <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                  {headerExtra}
+                </div>
+              ) : null}
+            </div>
           ) : null}
 
-          <div className="ml-auto flex items-center gap-2">
-            {headerExtra}
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-2",
+              headerExtra ? stack.status : "ml-auto",
+            )}
+          >
             {readonly && (
               <span className="flex items-center gap-1 rounded-md border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
                 <Lock className="size-3" />

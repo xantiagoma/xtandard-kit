@@ -7,6 +7,7 @@ import * as React from "react";
 import { Router, Route, Switch, useLocation, useSearch } from "wouter";
 import {
   Button,
+  cn,
   ConfigError,
   createApiClient,
   ModalDialog,
@@ -56,6 +57,33 @@ function Events() {
   );
 }
 
+// `?controls=1`: a product-like header (two comboboxes in the switcher, a button in headerExtra,
+// a long title) for the narrow-header test.
+const headerControls = new URLSearchParams(location.search).has("controls");
+const comboClass = "h-8 rounded-md border border-border bg-background px-2 text-[13px]";
+
+function HeaderSwitcher() {
+  return (
+    <>
+      <input
+        role="combobox"
+        aria-label="Project"
+        defaultValue="default"
+        className={cn(comboClass, "w-40 shrink-0")}
+      />
+      <span className="select-none text-border">/</span>
+      {/* No width of its own: the header's combobox min-width applies. */}
+      <input
+        role="combobox"
+        aria-label="Environment"
+        defaultValue="production"
+        size={1}
+        className={comboClass}
+      />
+    </>
+  );
+}
+
 function Shell({ forcePortal, logoUrl }: { forcePortal?: boolean; logoUrl?: string }) {
   const shell = useShellConfig<ShellConfigBase>({
     getConfig: () => api.req("config"),
@@ -66,7 +94,17 @@ function Shell({ forcePortal, logoUrl }: { forcePortal?: boolean; logoUrl?: stri
   const go = useShellNav({ stickyParams: ["tenant"] });
   return (
     <ShellFrame
-      title={shell.config.title ?? "Kit"}
+      title={
+        headerControls
+          ? "Kit e2e with a rather long product title for narrow panels"
+          : (shell.config.title ?? "Kit")
+      }
+      {...(headerControls
+        ? {
+            switcher: <HeaderSwitcher />,
+            headerExtra: <Button variant="primary">Publish</Button>,
+          }
+        : {})}
       logoUrl={logoUrl}
       readonly={shell.readonly}
       portal={shell.portal}

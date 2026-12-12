@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { runEmbedThemeE2e } from "../src/build/testing.ts";
 
 const WRAPPER = ".xtandard-kit-e2e";
@@ -90,5 +90,88 @@ test.describe("standalone SPA", () => {
     await page.getByRole("button", { name: "Events" }).click();
     await expect(page.locator("h1")).toHaveText("Events");
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/events?tenant=acme");
+  });
+});
+
+test.describe("shell header on a narrow panel", () => {
+  const TITLE = "Kit e2e with a rather long product title for narrow panels";
+  // The SPA page shares the scoped embed stylesheet, so layout is checked in the embed;
+  // `theme=auto` shows the theme toggle, `controls=1` a product-like header.
+  const open = async (page: Page, query = "") => {
+    await page.goto(`/embed.html?controls=1&theme=auto${query}`);
+    await expect(page.locator(`${WRAPPER} h1`)).toHaveText("Overview");
+  };
+  const box = async (locator: Locator) => {
+    const b = await locator.boundingBox();
+    expect(b).not.toBeNull();
+    return b!;
+  };
+  const middle = (b: { y: number; height: number }) => b.y + b.height / 2;
+
+  async function expectStacked(page: Page, width: number) {
+    const header = page.getByTestId("shell-header");
+    const brand = page.getByTestId("shell-brand");
+    const project = page.getByRole("combobox", { name: "Project" });
+    const env = page.getByRole("combobox", { name: "Environment" });
+    const publish = page.getByRole("button", { name: "Publish" });
+    const toggle = page.getByRole("button", { name: "Dark theme" });
+
+    // Nothing overflows the header, and every control is fully inside it.
+    expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const headerBox = await box(header);
+    expect(headerBox.width).toBeLessThanOrEqual(width);
+    for (const control of [project, env, publish, toggle]) {
+      const b = await box(control);
+      expect(b.x).toBeGreaterThanOrEqual(headerBox.x);
+      expect(b.x + b.width).toBeLessThanOrEqual(headerBox.x + headerBox.width);
+    }
+    // Selects keep a usable width (the header's min-w-32 for the one with none of its own).
+    expect((await box(project)).width).toBeGreaterThanOrEqual(160);
+    expect((await box(env)).width).toBeGreaterThanOrEqual(128);
+
+    // The brand row keeps the toggle; the comboboxes and the button sit on a row below it.
+    const brandBox = await box(brand);
+    const toggleBox = await box(toggle);
+    expect(Math.abs(middle(toggleBox) - middle(brandBox))).toBeLessThan(8);
+    expect(brandBox.x + brandBox.width).toBeLessThanOrEqual(toggleBox.x);
+    for (const control of [project, env, publish]) {
+      expect((await box(control)).y).toBeGreaterThanOrEqual(brandBox.y + brandBox.height);
+    }
+    // The title is what gives: it truncates, the controls don't.
+    const title = brand.getByText(TITLE);
+    expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  }
+
+  test("at 390px: controls on their own row, selects keep their width, the title truncates", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await open(page);
+    await expectStacked(page, 390);
+  });
+
+  test("a 390px column on a wide page stacks too (the header's width, not the viewport's)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, "&width=390");
+    await expectStacked(page, 390);
+  });
+
+  test("a wide panel keeps one 56px row", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page);
+    expect((await box(page.getByTestId("shell-header"))).height).toBe(56);
+    const brand = page.getByTestId("shell-brand");
+    const brandBox = await box(brand);
+    for (const control of [
+      page.getByRole("combobox", { name: "Project" }),
+      page.getByRole("button", { name: "Publish" }),
+      page.getByRole("button", { name: "Dark theme" }),
+    ]) {
+      expect(Math.abs(middle(await box(control)) - middle(brandBox))).toBeLessThan(8);
+    }
+    const title = brand.getByText(TITLE);
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 });

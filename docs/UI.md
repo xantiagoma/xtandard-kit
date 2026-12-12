@@ -149,6 +149,22 @@ said "portal"):
 `useShellNav` returns `go(path, params?)`: it consults the nav guard (`setNavBlocker`), keeps the
 sticky query params, then applies `params` (`""` removes one).
 
+### The header on narrow panels
+
+The header is one 56px row while everything fits: brand, `switcher`, `headerExtra`, then the badges
+and the theme toggle. When the header itself is narrower than `stackBelow` (`"sm"` 640px, `"md"`
+768px by default, `"lg"` 1024px), `switcher` and `headerExtra` move to their own row under the
+brand, and that row wraps. The width measured is the header's, through a CSS container query, so an
+embed in a narrow column stacks too. No `ResizeObserver` is needed. On every layout:
+
+- the title truncates (its full text is the brand's `title`) before the controls shrink;
+- a combobox or select in the header keeps at least 8rem (`min-w-32`);
+- the badges and the toggle stay on the brand row;
+- if the row still doesn't fit, it wraps instead of overflowing.
+
+Pick `stackBelow` for the width at which your controls stop fitting beside the brand. Two
+comboboxes and a publish button need `"lg"`. Products don't need a bar of their own.
+
 ## Theme
 
 ```ts
