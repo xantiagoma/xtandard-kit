@@ -167,6 +167,8 @@ await serve({
 - `startServer(port, fetch)` uses `Bun.serve` under Bun. Under Node it uses `node:http` over the
   shared Node bridge, which keeps every `Set-Cookie` and streams responses. It returns
   `{ port, stop }`.
+- Both servers call `fetch(request, { ip })` with the socket address (see "The socket address" in
+  [Adapters](ADAPTERS.md)). The panel passes it on to the product's `api`.
 
 ## `pkgVersion` and the self-run guard
 

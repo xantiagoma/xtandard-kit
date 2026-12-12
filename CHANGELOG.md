@@ -19,6 +19,15 @@ Backwards-compatible additions; products pick them up through `^0.1`.
   `sha256Hex`, `normalizeIp`, `optedOut`, the geo port (`headerGeo`, `cloudflareGeo`,
   `lookupGeo`, the Cloudflare / Vercel / CloudFront / Fastly header sets) and `parseUserAgent`.
   See `docs/REQUEST_META.md`.
+- **The socket address reaches handlers (all products; li and ev read it):** every adapter
+  and `startServer` now call the handler as `fetch(request, info)`, with `info.ip` the peer's
+  socket address. That is Bun's `server.requestIP`, Node's `req.socket.remoteAddress`, Express's
+  `req.ip`, Hono's `c.env` (Bun, `@hono/node-server`, Deno) or Elysia's `ctx.server`. Next.js
+  exposes none. The second argument is optional, so existing handlers are unchanged.
+  `createPanelHandler` passes it to `api(request, path, info)`, and the router exposes it as
+  `call.info`. New exports: `ConnectionInfo`, `connectionInfo`, `nodeConnectionInfo`,
+  `bunConnectionInfo`, `expressConnectionInfo`, `honoConnectionInfo`, and `HonoHandlerOptions`
+  (`ip` override).
 
 ### Fixed (in the moved code; reaches each product when it switches)
 

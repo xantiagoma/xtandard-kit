@@ -21,8 +21,10 @@
 
 import type { NextFunction, Request as ExRequest, Response as ExResponse } from "express";
 import {
+  connectionInfo,
   toWebRequest,
   writeWebResponse,
+  type ConnectionInfo,
   type FetchHandler,
   type NodeRequest,
   type ToWebRequestOptions,
@@ -41,7 +43,17 @@ export interface ExpressMiddlewareOptions extends ToWebRequestOptions {
 }
 
 /**
- * Serve a fetch handler from Express. Errors go to `next(error)`.
+ * The {@link ConnectionInfo} of an Express request: `req.ip`, which honours the
+ * app's `trust proxy` setting (the socket address by default), else the
+ * socket's remote address.
+ */
+export function expressConnectionInfo(req: ExRequest): ConnectionInfo {
+  return connectionInfo(req.ip || req.socket?.remoteAddress);
+}
+
+/**
+ * Serve a fetch handler from Express. Errors go to `next(error)`. The handler
+ * gets {@link expressConnectionInfo} as its second argument.
  *
  * Use with `app.use(path, middleware)`: the panel sees `req.originalUrl`, so
  * set its `basePath` to the mount path.
@@ -53,7 +65,7 @@ export function toExpressMiddleware(
   return (req, res, next) => {
     void (async () => {
       const request = await toWebRequest(req as unknown as NodeRequest, options);
-      const response = await fetch(request);
+      const response = await fetch(request, expressConnectionInfo(req));
       if (
         options.fallthroughStatus !== undefined &&
         response.status === options.fallthroughStatus

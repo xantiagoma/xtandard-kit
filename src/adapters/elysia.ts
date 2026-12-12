@@ -13,6 +13,10 @@
  *   JSON (with a JSON content type);
  * - the stale `content-length` is dropped.
  *
+ * Both pass the socket address to the panel as `info.ip`, from the context's
+ * `server.requestIP(request)` (Elysia on Bun); it is read from the original
+ * request, before any rebuild.
+ *
  * `raw` forwards the untouched request, for routes declared with
  * `parse: "none"` (signature-verified webhook intake). `plugin` carries
  * `seed: prefix`, so two mounts with different prefixes aren't deduplicated by
@@ -29,6 +33,7 @@
  * @module
  */
 
+import { bunConnectionInfo } from "./bun.ts";
 import type { FetchHandler } from "./node.ts";
 
 /** Options for {@link createPass}. */
@@ -45,6 +50,8 @@ export interface CreatePassOptions {
 export interface PassContext {
   request: Request;
   body?: unknown;
+  /** Elysia's `server` (Bun's, with `requestIP`), or `null`. Gives the handler `info.ip`. */
+  server?: unknown;
 }
 
 /** What {@link createPass} returns. */
@@ -53,7 +60,7 @@ export interface CreatePassResult {
   /** Rebuild the request from Elysia's parsed body, then delegate. */
   pass: (ctx: PassContext) => Promise<Response>;
   /** Delegate the untouched request (routes with `parse: "none"`). */
-  raw: (ctx: { request: Request }) => Promise<Response>;
+  raw: (ctx: { request: Request; server?: unknown }) => Promise<Response>;
   /** `new Elysia(plugin)` options: `{ prefix, name, seed: prefix }`. */
   plugin: { prefix: string; name: string; seed: string };
 }
@@ -81,17 +88,20 @@ export function createPass(options: CreatePassOptions): CreatePassResult {
   const { prefix, fetch } = options;
   const pass = async (ctx: PassContext): Promise<Response> => {
     const r = ctx.request;
+    const info = bunConnectionInfo(r, ctx.server);
     if (BODY_METHODS.has(r.method.toUpperCase()) && r.bodyUsed) {
       const headers = new Headers(r.headers);
       headers.delete("content-length");
       const body = rebuiltBody(ctx.body, headers);
       return fetch(
         new Request(r.url, { method: r.method, headers, ...(body !== undefined ? { body } : {}) }),
+        info,
       );
     }
-    return fetch(r);
+    return fetch(r, info);
   };
-  const raw = async (ctx: { request: Request }): Promise<Response> => fetch(ctx.request);
+  const raw = async (ctx: { request: Request; server?: unknown }): Promise<Response> =>
+    fetch(ctx.request, bunConnectionInfo(ctx.request, ctx.server));
   return {
     prefix,
     pass,

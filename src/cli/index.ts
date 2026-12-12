@@ -15,6 +15,7 @@ import type { AuthorizationProvider } from "../authorization/contract.ts";
 import type { AuthProvider } from "../auth/contract.ts";
 import type { RolesAuthorizationOptions } from "../authorization/roles.ts";
 import { normalizeBasePath } from "../server/base-path.ts";
+import { bunConnectionInfo } from "../adapters/bun.ts";
 import type { FetchHandler } from "../adapters/node.ts";
 
 /** An environment: `process.env` or a test double. */
@@ -541,7 +542,7 @@ export interface StartServerOptions {
  * Serve a fetch handler under whatever runtime the CLI runs on: `Bun.serve`
  * under Bun, a `node:http` server over the shared Node bridge under Node
  * (multi-value headers, every `Set-Cookie`, streamed responses). Resolves once
- * listening.
+ * listening. The handler gets the socket address as `info.ip` on both.
  */
 export async function startServer(
   port: number,
@@ -551,7 +552,11 @@ export async function startServer(
   const bun = (
     globalThis as {
       Bun?: {
-        serve(o: { port: number; hostname?: string; fetch: FetchHandler }): {
+        serve(o: {
+          port: number;
+          hostname?: string;
+          fetch: (request: Request, server: unknown) => Response | Promise<Response>;
+        }): {
           port: number;
           stop(force?: boolean): void | Promise<void>;
         };
@@ -562,7 +567,7 @@ export async function startServer(
     const server = bun.serve({
       port,
       ...(options.hostname ? { hostname: options.hostname } : {}),
-      fetch: (request) => fetch(request),
+      fetch: (request, srv) => fetch(request, bunConnectionInfo(request, srv)),
     });
     return { port: server.port, stop: async () => void (await server.stop(true)) };
   }

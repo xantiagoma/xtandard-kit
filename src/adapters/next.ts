@@ -11,8 +11,15 @@
  * export const { GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS } = toNextHandler(panel);
  * ```
  *
+ * Next.js does not expose the socket address (`request.ip` was removed in
+ * Next 15), so the panel gets no `info.ip`. Behind Vercel or another proxy,
+ * read the client with `clientIp(request, { trustProxy: true })` from
+ * `@xtandard/kit/server/request-meta`.
+ *
  * @module
  */
+
+import type { ConnectionInfo } from "./node.ts";
 
 /** An App Router route handler. */
 export type NextRouteHandler<Ctx = unknown> = (request: Request, context: Ctx) => Promise<Response>;
@@ -30,9 +37,9 @@ export interface NextRouteHandlers {
 
 /** Turn a panel into App Router method exports. */
 export function toNextHandler(panel: {
-  fetch(request: Request): Response | Promise<Response>;
+  fetch(request: Request, info?: ConnectionInfo): Response | Promise<Response>;
 }): NextRouteHandlers {
-  const handle: NextRouteHandler = async (request) => panel.fetch(request);
+  const handle: NextRouteHandler = async (request) => panel.fetch(request, {});
   return {
     GET: handle,
     HEAD: handle,

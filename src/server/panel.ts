@@ -18,6 +18,7 @@
  * @module
  */
 
+import type { ConnectionInfo } from "../adapters/node.ts";
 import { durationToMs, type Duration } from "../util/duration.ts";
 import { normalizeBasePath, stripBasePath } from "./base-path.ts";
 import { applyCorsHeaders, preflightResponse, type CorsOptions } from "./cors.ts";
@@ -51,10 +52,16 @@ export interface PanelOptions {
   /** Answer CORS preflights and decorate every response. */
   cors?: CorsOptions;
   /**
-   * The product's API router. Receives the base-path-stripped path; returns a
-   * response, or `null` when the path is not an API route.
+   * The product's API router. Receives the base-path-stripped path and the
+   * adapter's connection info (`info.ip`, the socket address; `{}` when the
+   * panel was called without one); returns a response, or `null` when the path
+   * is not an API route.
    */
-  api?: (request: Request, path: string) => Promise<Response | null> | Response | null;
+  api?: (
+    request: Request,
+    path: string,
+    info: ConnectionInfo,
+  ) => Promise<Response | null> | Response | null;
   /** Extra bootstrap fields injected into `index.html` (beside `title`, `basePath`, `readonly`, `logoUrl`). */
   bootstrap?: () => Record<string, unknown>;
   /** The global the SPA reads its bootstrap from, e.g. `"__WEBHOOKS_CONFIG__"`. */
@@ -69,8 +76,8 @@ export interface PanelOptions {
 
 /** What {@link createPanelHandler} returns. */
 export interface PanelHandler {
-  /** Web-standard request handler. */
-  fetch(request: Request): Promise<Response>;
+  /** Web-standard request handler. `info` (from the adapter) is passed on to `api`. */
+  fetch(request: Request, info?: ConnectionInfo): Promise<Response>;
   /** The normalized base path. */
   readonly basePath: string;
   /** Stop every task (idempotent). */
@@ -106,21 +113,21 @@ export function createPanelHandler(options: PanelOptions): PanelHandler {
   for (const task of tasks) task.start?.();
   let closing: Promise<void> | undefined;
 
-  async function fetch(request: Request): Promise<Response> {
+  async function fetch(request: Request, info?: ConnectionInfo): Promise<Response> {
     // CORS preflight: answer OPTIONS directly so it works for any path,
     // independent of the host framework wrapping this handler.
     if (cors && request.method === "OPTIONS") return preflightResponse(request, cors);
-    const response = await respond(request);
+    const response = await respond(request, info ?? {});
     return cors ? applyCorsHeaders(request, response, cors) : response;
   }
 
-  async function respond(request: Request): Promise<Response> {
+  async function respond(request: Request, info: ConnectionInfo): Promise<Response> {
     const path = stripBasePath(new URL(request.url).pathname, basePath);
     const read = request.method === "GET" || request.method === "HEAD";
 
     if (read && healthcheck !== false && path === healthcheck) return json({ ok: true });
 
-    const api = options.api ? await options.api(request, path) : null;
+    const api = options.api ? await options.api(request, path, info) : null;
     if (api) return api;
 
     if (read && options.openapi && OPENAPI_PATHS.has(path)) return json(options.openapi());

@@ -268,7 +268,7 @@ describe("createPanelHandler", () => {
     );
     const panel = createPanelHandler({ ...base, api, openapi: () => ({ openapi: "3.1.0" }) });
     expect(await (await panel.fetch(get("/panel/api/items"))).text()).toBe("items");
-    expect(api).toHaveBeenCalledWith(expect.any(Request), "/api/items");
+    expect(api).toHaveBeenCalledWith(expect.any(Request), "/api/items", {});
     expect(await (await panel.fetch(get("/panel/api/openapi.json"))).json()).toEqual({
       openapi: "3.1.0",
     });

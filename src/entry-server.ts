@@ -42,6 +42,7 @@ export {
   type PanelOptions,
   type PanelTask,
 } from "./server/panel.ts";
+export type { ConnectionInfo } from "./adapters/node.ts";
 export {
   renderIndexHtml,
   type BootstrapConfig,
