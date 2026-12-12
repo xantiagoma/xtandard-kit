@@ -5,10 +5,11 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements, ev = events.
 
-## Unreleased
+## v0.1.6
 
 Fixes and a backwards-compatible addition (ADR 0007: PATCH); products pick them up through
-`^0.1` (refresh lockfiles, rebuild the UI).
+`^0.1` (refresh lockfiles, rebuild the UI). `api-surface --diff` against 0.1.5: 1 added
+(`ShellStackBreakpoint`), 0 removed.
 
 ### Fixed
 
@@ -20,7 +21,7 @@ Fixes and a backwards-compatible addition (ADR 0007: PATCH); products pick them 
   narrow column stack too. The title truncates instead of the controls, and comboboxes and selects
   keep `min-w-32`. Wide panels keep the same 56px row. New export: `ShellStackBreakpoint`.
   Browser tests at 390px (viewport, and a column on a wide page) with two comboboxes and a button.
-  See `docs/UI.md`.
+  See `docs/UI.md` (#44).
 
 ## v0.1.5
 
