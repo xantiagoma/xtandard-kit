@@ -157,7 +157,8 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => rm(root, { recursive: true, force: true }));
 
-describe("shareElysia2Types (pack + tsc fixture)", () => {
+// Type-checking against Elysia 2's declarations takes seconds (more under CI coverage).
+describe("shareElysia2Types (pack + tsc fixture)", { timeout: 60_000 }, () => {
   const dir = () => join(root, "dist/types-elysia2");
 
   it("reproduces: tsc's own copies make the root engine unassignable to /elysia2", () => {
