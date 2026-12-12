@@ -8,10 +8,12 @@
  */
 
 export {
+  honoConnectionInfo,
   mountPanel,
   toHonoHandler,
   waitUntilOf,
   type HonoAppLike,
   type HonoContextLike,
+  type HonoHandlerOptions,
   type WaitUntil,
 } from "./adapters/hono.ts";

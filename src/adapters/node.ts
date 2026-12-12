@@ -19,8 +19,39 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-/** A web-standard fetch handler. */
-export type FetchHandler = (request: Request) => Response | Promise<Response>;
+/**
+ * What the adapter knows about the connection a request arrived on, passed to a
+ * {@link FetchHandler} as its optional second argument.
+ */
+export interface ConnectionInfo {
+  /**
+   * The peer's socket address (Bun `server.requestIP`, Node `req.socket.remoteAddress`, …), as the
+   * runtime reports it: Node reports IPv4 clients on a dual-stack socket as `::ffff:a.b.c.d`. Behind
+   * a proxy this is the proxy's address; resolve the client with `clientIp(request, { trustProxy,
+   * socketIp: info?.ip })` from `@xtandard/kit/server/request-meta`. `undefined` where the runtime
+   * doesn't expose it (Next.js, Workers).
+   */
+  ip?: string;
+}
+
+/**
+ * A web-standard fetch handler. Every kit adapter (and `startServer`) passes the
+ * {@link ConnectionInfo} as the second argument; handlers that ignore it stay valid.
+ */
+export type FetchHandler = (
+  request: Request,
+  info?: ConnectionInfo,
+) => Response | Promise<Response>;
+
+/** `{ ip }` when `ip` is a non-empty string, `{}` otherwise. */
+export function connectionInfo(ip: unknown): ConnectionInfo {
+  return typeof ip === "string" && ip !== "" ? { ip } : {};
+}
+
+/** The {@link ConnectionInfo} of a Node request: its socket's remote address. */
+export function nodeConnectionInfo(req: IncomingMessage): ConnectionInfo {
+  return connectionInfo(req.socket?.remoteAddress);
+}
 
 /** A Node request, possibly decorated by Express (`originalUrl`, `protocol`, `body`). */
 export type NodeRequest = IncomingMessage & {
@@ -214,7 +245,8 @@ export interface NodeHandlerOptions extends ToWebRequestOptions {
 }
 
 /**
- * Wrap a fetch handler as a `node:http` request listener.
+ * Wrap a fetch handler as a `node:http` request listener. The handler gets the
+ * socket address as `info.ip`.
  *
  * @example
  * ```ts
@@ -229,7 +261,7 @@ export function toNodeHandler(
   return (req, res) => {
     void (async () => {
       const request = await toWebRequest(req, options);
-      await writeWebResponse(res, await fetch(request), request);
+      await writeWebResponse(res, await fetch(request, nodeConnectionInfo(req)), request);
     })().catch((error: unknown) => {
       if (options.onError) return options.onError(error, req, res);
       if (!res.headersSent) {

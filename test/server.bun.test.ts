@@ -93,3 +93,49 @@ test("CLI default registry: sqlite uses the role's sqliteTable (bun:sqlite)", as
   db.close();
   expect(tables.map((t) => t.name)).toEqual(["xtandard_webhooks"]);
 });
+
+test("the socket address reaches the handler as info.ip on real Bun servers", async () => {
+  const { startServer } = await import("../src/cli/index.ts");
+  const { toBunFetch } = await import("../src/adapters/bun.ts");
+  const { mountPanel } = await import("../src/adapters/hono.ts");
+  const { createPass } = await import("../src/adapters/elysia.ts");
+  const { Hono } = await import("hono");
+  const { Elysia } = await import("elysia");
+  type Info = { ip?: string };
+  const echo = (_r: Request, info?: Info) => Response.json({ info: info ?? null });
+  const ipAt = async (port: number, path = "/") =>
+    ((await (await fetch(`http://127.0.0.1:${port}${path}`)).json()) as { info: Info }).info.ip;
+  const loopback = /^(127\.0\.0\.1|::ffff:127\.0\.0\.1|::1)$/;
+
+  for (const node of [false, true]) {
+    const server = await startServer(0, echo, { node, hostname: "127.0.0.1" });
+    try {
+      expect(await ipAt(server.port)).toMatch(loopback);
+    } finally {
+      await server.stop();
+    }
+  }
+
+  const bun = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: toBunFetch(echo) });
+  const hono = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: mountPanel(new Hono(), echo).fetch,
+  });
+  const { pass, raw, plugin } = createPass({ prefix: "/p", fetch: echo });
+  const elysia = new Elysia(plugin)
+    .get("/raw", raw)
+    .all("/*", pass)
+    .listen({ port: 0, hostname: "127.0.0.1" });
+  try {
+    expect(await ipAt(bun.port as number)).toMatch(loopback);
+    expect(await ipAt(hono.port as number)).toMatch(loopback);
+    const elysiaPort = elysia.server?.port as number;
+    expect(await ipAt(elysiaPort, "/p/x")).toMatch(loopback);
+    expect(await ipAt(elysiaPort, "/p/raw")).toMatch(loopback);
+  } finally {
+    await bun.stop(true);
+    await hono.stop(true);
+    await elysia.stop(true);
+  }
+});

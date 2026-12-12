@@ -8,11 +8,14 @@
  */
 
 export {
+  connectionInfo,
   headersFrom,
+  nodeConnectionInfo,
   requestUrl,
   toNodeHandler,
   toWebRequest,
   writeWebResponse,
+  type ConnectionInfo,
   type FetchHandler,
   type NodeHandlerOptions,
   type NodeRequest,

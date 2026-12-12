@@ -5,4 +5,5 @@
  * @module
  */
 
-export { toBunFetch, type BunFetch } from "./adapters/bun.ts";
+export { bunConnectionInfo, toBunFetch, type BunFetch } from "./adapters/bun.ts";
+export type { ConnectionInfo } from "./adapters/node.ts";

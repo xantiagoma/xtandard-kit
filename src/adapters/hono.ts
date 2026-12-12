@@ -11,14 +11,22 @@
  * mountPanel(app, panel.fetch); // every path, every method
  * ```
  *
+ * The handler gets the socket address as `info.ip` ({@link honoConnectionInfo}):
+ * read from `c.env` on Bun (the server), Node (`@hono/node-server`'s
+ * `incoming`) and Deno (`remoteAddr`). Workers have no socket address; pass
+ * `ip` (e.g. Hono's `getConnInfo`) to override.
+ *
  * @module
  */
 
-import type { FetchHandler } from "./node.ts";
+import { bunConnectionInfo } from "./bun.ts";
+import { connectionInfo, type ConnectionInfo, type FetchHandler } from "./node.ts";
 
 /** The part of a Hono context the helpers read. */
 export interface HonoContextLike {
   req: { raw: Request };
+  /** The runtime's second `fetch` argument: Bun's server, Node's `{ incoming }`, Deno's info. */
+  env?: unknown;
   /** Throws on runtimes without an execution context (Bun, Node). */
   readonly executionCtx?: unknown;
 }
@@ -28,11 +36,42 @@ export interface HonoAppLike<App> {
   all(path: string, handler: (c: HonoContextLike) => Response | Promise<Response>): App;
 }
 
-/** A Hono handler that forwards the raw request to `fetch`. */
+/** Options for {@link toHonoHandler} and {@link mountPanel}. */
+export interface HonoHandlerOptions {
+  /**
+   * Resolve the socket address yourself, e.g. with Hono's runtime `getConnInfo`:
+   * `ip: (c) => getConnInfo(c as Context).remote.address`. Default {@link honoConnectionInfo}.
+   */
+  ip?: (c: HonoContextLike) => string | undefined;
+}
+
+/**
+ * The {@link ConnectionInfo} of a Hono request, read from `c.env`: Bun's server
+ * (`requestIP`, also as `env.server`), `@hono/node-server`'s
+ * `incoming.socket.remoteAddress`, or Deno's `remoteAddr.hostname`. `{}` otherwise
+ * (Workers, Vercel, the test client).
+ */
+export function honoConnectionInfo(c: HonoContextLike): ConnectionInfo {
+  const env = c.env as
+    | {
+        requestIP?: unknown;
+        server?: { requestIP?: unknown };
+        incoming?: { socket?: { remoteAddress?: unknown } };
+        remoteAddr?: { hostname?: unknown };
+      }
+    | null
+    | undefined;
+  if (!env || typeof env !== "object") return {};
+  if (typeof env.requestIP === "function") return bunConnectionInfo(c.req.raw, env);
+  if (typeof env.server?.requestIP === "function") return bunConnectionInfo(c.req.raw, env.server);
+  return connectionInfo(env.incoming?.socket?.remoteAddress ?? env.remoteAddr?.hostname);
+}
+
+/** A Hono handler that forwards the raw request, and its {@link ConnectionInfo}, to `fetch`. */
 export const toHonoHandler =
-  (fetch: FetchHandler) =>
+  (fetch: FetchHandler, options: HonoHandlerOptions = {}) =>
   (c: HonoContextLike): Response | Promise<Response> =>
-    fetch(c.req.raw);
+    fetch(c.req.raw, options.ip ? connectionInfo(options.ip(c)) : honoConnectionInfo(c));
 
 /**
  * Route `path` (default `"*"`, everything) to `fetch` on `app`, for every
@@ -43,8 +82,9 @@ export function mountPanel<App extends HonoAppLike<App>>(
   app: App,
   fetch: FetchHandler,
   path = "*",
+  options: HonoHandlerOptions = {},
 ): App {
-  const handler = toHonoHandler(fetch);
+  const handler = toHonoHandler(fetch, options);
   if (path === "*" || path === "/*") return app.all("*", handler);
   const base = path.replace(/\/+$/, "");
   app.all(base, handler);

@@ -8,6 +8,7 @@
  */
 
 export {
+  expressConnectionInfo,
   toExpressMiddleware,
   type ExpressMiddleware,
   type ExpressMiddlewareOptions,

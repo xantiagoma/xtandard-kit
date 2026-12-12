@@ -12,6 +12,7 @@
  */
 
 import type { GenericSchema, InferOutput } from "valibot";
+import type { ConnectionInfo } from "../adapters/node.ts";
 import type { AuthProvider, Principal } from "../auth/contract.ts";
 import type { AuthorizationProvider } from "../authorization/contract.ts";
 import { parseInput, type ValidationIssue } from "../util/validation.ts";
@@ -64,6 +65,11 @@ export interface RouteSpec<Action extends string = string, Tag extends string = 
 /** Per-request state handed to route handlers. */
 export interface Call<Ctx, Grant = never> {
   request: Request;
+  /**
+   * The adapter's connection info (`info.ip`, the socket address), as the
+   * panel passed it to `handle`; `{}` when none was given.
+   */
+  info?: ConnectionInfo;
   /** The base-path-stripped path. */
   path: string;
   params: Record<string, string>;
@@ -135,7 +141,7 @@ export interface Router<Action extends string, Resource, Ctx, Grant, Tag extends
    * Handle an API request (`path` base-path-stripped). Returns `null` for a
    * path that is not an API route, so the panel serves the UI.
    */
-  handle(request: Request, path: string): Promise<Response | null>;
+  handle(request: Request, path: string, info?: ConnectionInfo): Promise<Response | null>;
   /** The route table (for `buildOpenApiDocument`). */
   readonly routes: readonly Route<Action, Resource, Ctx, Grant, Tag>[];
 }
@@ -194,7 +200,11 @@ export function createRouter<
     }
   }
 
-  async function handle(request: Request, path: string): Promise<Response | null> {
+  async function handle(
+    request: Request,
+    path: string,
+    info: ConnectionInfo = {},
+  ): Promise<Response | null> {
     const method = request.method.toUpperCase();
     let route: Route<Action, Resource, Ctx, Grant, Tag> | undefined;
     let params: Record<string, string> = {};
@@ -226,6 +236,7 @@ export function createRouter<
       let raw: Promise<unknown> | undefined;
       const call: Call<Ctx, Grant> = {
         request,
+        info,
         path,
         params,
         query: new URL(request.url).searchParams,
