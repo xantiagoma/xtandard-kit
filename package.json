@@ -392,6 +392,16 @@
         "default": "./dist/entry-server-router.cjs"
       }
     },
+    "./server/request-meta": {
+      "import": {
+        "types": "./dist/entry-server-request-meta.d.mts",
+        "default": "./dist/entry-server-request-meta.mjs"
+      },
+      "require": {
+        "types": "./dist/entry-server-request-meta.d.cts",
+        "default": "./dist/entry-server-request-meta.cjs"
+      }
+    },
     "./tokens": {
       "import": {
         "types": "./dist/entry-tokens.d.mts",
