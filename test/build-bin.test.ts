@@ -56,6 +56,8 @@ describe("xtandard-kit", () => {
     await writeFile(join(types, "a.d.ts"), `import("elysia-v2")`);
     const res = await cli("fix-elysia2-types", "--dir", types);
     expect(res.out).toContain("in 1 file(s)");
+    // No pack declarations next to it: nothing to share (the fixture test covers the sharing).
+    expect(res.out).toContain("0 declaration(s) in 0 file(s)");
   });
 
   it("api-surface writes a snapshot and --diff fails on removals", async () => {

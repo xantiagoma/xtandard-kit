@@ -52,6 +52,25 @@ in the declarations (`import("elysia-v2/types")`). Consumers install Elysia 2 as
 the command rewrites `"elysia-v2"` and `"elysia-v2/…"` specifiers in every `.d.ts`, `.d.mts` and
 `.d.cts` under the directory.
 
+tsc also emits its own copy of every module the adapter reaches: the engine, the catalog, the
+options. Those copies are different declarations from the ones the root entry ships in the pack's
+chunks, so an engine created from the root entry can't be passed to the `/elysia2` API ("Two
+different types with this name exist"; a class with a `#private` field is never assignable across
+copies). The command then runs `shareElysia2Types`:
+
+- it reads the pack's `.d.mts` files (`--pack-dir`, by default the parent of `--dir`), where
+  rolldown marks each source module with `//#region src/<module>.d.ts` and exports its
+  declarations under short aliases;
+- in every tsc declaration file that doesn't import `elysia`, each declaration the pack exports for
+  the same module becomes `import { t as Engine } from "../engine-<hash>.mjs"` (re-exported if it was
+  exported);
+- the Elysia-specific modules (those that import `elysia`) keep their own declarations, typed against
+  Elysia 2. So do declarations the pack only has in a file that imports `elysia` (its own adapter
+  entries, typed against Elysia 1), and declarations the pack doesn't export.
+
+Only the ESM declarations are shared: the `/elysia2` `types` condition points at one `.d.ts` tree for
+both `import` and `require`. Run the command after `vp pack`, as `build:elysia2-types` does.
+
 ### `api-surface`
 
 The API-surface gate (ADR 0003). For every `exports` subpath of a built package it records:

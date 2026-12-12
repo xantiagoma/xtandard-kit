@@ -4,7 +4,8 @@
  *
  * - `scopeCss` / `findUnscopedLeaks` / `scopeCssFile`: scope the React-embed stylesheet under the
  *   wrapper class (`xtandard-kit scope-embed-css`);
- * - `fixElysia2Types`: rewrite the `elysia-v2` alias in the Elysia 2 declarations;
+ * - `fixElysia2Types` / `shareElysia2Types`: rewrite the `elysia-v2` alias in the Elysia 2
+ *   declarations, and point them at the pack's shared declarations;
  * - `apiSurface` / `diffApiSurface`: API-surface snapshots and the no-removals gate (ADR 0003);
  * - `defineXtandardConfig`, `defineUiConfig`, `defineEmbedConfig`, `definePlaywrightConfig`;
  * - `createExampleRunner` (the `scripts/example.ts` runner);
@@ -29,7 +30,10 @@ export {
 export {
   fixElysia2Types,
   rewriteSpecifiers,
+  shareElysia2Types,
   type FixElysia2TypesOptions,
+  type ShareElysia2TypesOptions,
+  type ShareElysia2TypesResult,
 } from "./build/fix-elysia2-types.ts";
 export {
   apiSurface,
