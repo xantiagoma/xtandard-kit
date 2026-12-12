@@ -5,7 +5,11 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements, ev = events.
 
-## Unreleased
+## v0.1.4
+
+Fixes (ADR 0007: PATCH); products pick them up through `^0.1` (refresh lockfiles).
+`api-surface --diff` against 0.1.3: 1 added (`MysqlServer`), 0 removed. Rebuild images for the
+`truncateIp` privacy fix (#40).
 
 ### Fixed
 
