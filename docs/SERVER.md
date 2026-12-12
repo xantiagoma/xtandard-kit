@@ -4,6 +4,8 @@ The HTTP side of a panel. Each product's `createFetchHandler` is a thin wrapper 
 
 - `@xtandard/kit/server`: the panel handler, `index.html`, base path, CORS and the API plumbing.
 - `@xtandard/kit/server/router`: an optional declarative router plus an OpenAPI generator.
+- `@xtandard/kit/server/request-meta`: bots, the client IP, IP privacy, geo and user agents, for
+  products that record traffic ([Request metadata](REQUEST_META.md)).
 
 Everything is web-standard (`Request` → `Response`), so the same handler runs under Bun, Node (via
 `@xtandard/kit/adapters/node`), Hono, Elysia, Express, Next.js and Workers.

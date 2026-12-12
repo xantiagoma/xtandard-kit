@@ -5,6 +5,28 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements.
 
+## Unreleased
+
+Backwards-compatible additions; products pick them up through `^0.1`.
+
+### Added
+
+- **`@xtandard/kit/server/request-meta` (li, ev = events):** the request-metadata helpers both
+  traffic-recording products had copies of: `isBot` / `isPreviewBot` and the pattern lists,
+  `clientIp` (forwarding headers only with `trustProxy`; links' behaviour is
+  `{ trustProxy: true }`), `protectIp` with `drop | truncate | hash | keep | full`, `hashIp`
+  (optional `scope`: events scopes by project, links doesn't), `truncateIp`, `dailySalt`,
+  `sha256Hex`, `normalizeIp`, `optedOut`, the geo port (`headerGeo`, `cloudflareGeo`,
+  `lookupGeo`, the Cloudflare / Vercel / CloudFront / Fastly header sets) and `parseUserAgent`.
+  See `docs/REQUEST_META.md`.
+
+### Fixed (in the moved code; reaches each product when it switches)
+
+- **`truncateIp` on compressed IPv6 (li, ev):** `2001:db8::1` became `2001:db8:1::`, keeping the
+  last hextet; it now expands first (`2001:db8:0::`). IPv4-mapped addresses truncate as IPv4.
+- **`clientIp` (li, ev):** an empty forwarding header no longer hides the next one.
+- **`protectIp` (li, ev):** an unknown mode keeps nothing.
+
 ## v0.1.2
 
 A storage fix. Backwards compatible; products pick it up through `^0.1` (refresh lockfiles).

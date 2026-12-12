@@ -49,6 +49,7 @@ export const SUBPATHS: Subpath[] = [
   { path: "hooks/log" },
   { path: "server" },
   { path: "server/router" },
+  { path: "server/request-meta" },
   { path: "tokens" },
   { path: "adapters/bun" },
   { path: "adapters/node" },

@@ -56,6 +56,7 @@ export const manifest = defineSiteManifest({
         { slug: "authorization", src: "docs/AUTHORIZATION.md", label: "Authorization" },
         { slug: "hooks", src: "docs/HOOKS.md", label: "Hooks" },
         { slug: "server", src: "docs/SERVER.md", label: "Server" },
+        { slug: "request-meta", src: "docs/REQUEST_META.md", label: "Request metadata" },
         { slug: "adapters", src: "docs/ADAPTERS.md", label: "Adapters", pending: true },
         { slug: "cli", src: "docs/CLI.md", label: "CLI", pending: true },
         { slug: "tokens", src: "docs/TOKENS.md", label: "Scoped tokens" },
