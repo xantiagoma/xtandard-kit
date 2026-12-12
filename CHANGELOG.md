@@ -5,10 +5,11 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements, ev = events.
 
-## Unreleased
+## v0.1.5
 
-Fixes (ADR 0007: PATCH). Products must rebuild and release a patch: the fix is in their published
-`dist/types-elysia2/`, so a lockfile refresh alone does not reach users.
+Fixes (ADR 0007: PATCH). `api-surface --diff` against 0.1.4: 4 added (`shareElysia2Types` and
+its option and result types), 0 removed. Products must rebuild and release a patch: the fix is in
+their published `dist/types-elysia2/`, so a lockfile refresh alone does not reach users.
 
 ### Fixed
 
@@ -21,7 +22,7 @@ Fixes (ADR 0007: PATCH). Products must rebuild and release a patch: the fix is i
   not import `elysia` re-exports the pack's own declarations (located by rolldown's
   `//#region src/<module>.d.ts` markers), and only the Elysia-specific declarations stay. A fixture
   test runs the real pack and tsc and type-checks a consumer passing a root object to `/elysia2`.
-  No product script changes: rebuild with kit 0.1.5. See `docs/BUILD.md`.
+  No product script changes: rebuild with kit 0.1.5. See `docs/BUILD.md` (#42).
 
 ## v0.1.4
 
