@@ -213,7 +213,6 @@ describe("IP privacy", () => {
     expect(truncateIp("1.2.3.4")).toBe("1.2.3.0");
     expect(truncateIp("2001:db8:85a3:8d3:1319:8a2e:370:7348")).toBe("2001:db8:85a3::");
     expect(truncateIp("2001:db8:85a3:0:0:8a2e:370:7334")).toBe("2001:db8:85a3::");
-    expect(truncateIp("1.2.3")).toBe("1.2.3");
   });
 
   it("truncateIp: compressed and mapped IPv6 (fixed: used to keep the wrong hextets)", () => {
@@ -228,8 +227,23 @@ describe("IP privacy", () => {
     expect(truncateIp("2001:db8:1:2:3:4:192.0.2.1")).toBe("2001:db8:1::");
   });
 
-  it("truncateIp: values that are not addresses are returned unchanged", () => {
+  it("truncateIp: drops brackets, whitespace and an IPv6 zone first", () => {
+    expect(truncateIp("fe80::1%eth0")).toBe("fe80:0:0::");
+    expect(truncateIp("[2001:db8::1]")).toBe("2001:db8:0::");
+    expect(truncateIp(" 203.0.113.42 ")).toBe("203.0.113.0");
+    expect(truncateIp("::FFFF:192.0.2.128")).toBe("::ffff:192.0.2.0");
+  });
+
+  it("truncateIp fails closed: a value that is not an address gives undefined, never the input", async () => {
     for (const bad of [
+      "",
+      "garbage",
+      "1.2.3",
+      "1.2.3.4.5",
+      "256.1.1.1",
+      "1.2.3.x",
+      "::ffff:999.0.2.128",
+      "%eth0",
       "1:2:3",
       "1::2::3",
       "1:2:3:4:5:6:7:8:9",
@@ -240,7 +254,8 @@ describe("IP privacy", () => {
       "::1.2.3",
       "1::x",
     ]) {
-      expect(truncateIp(bad)).toBe(bad);
+      expect(truncateIp(bad)).toBeUndefined();
+      expect(await protectIp(bad, "truncate")).toBeUndefined();
     }
   });
 

@@ -27,6 +27,10 @@ on:
       mysql-image:
         type: string
         default: "mysql:8"
+      mariadb-image:
+        description: "MariaDB image ('' to skip), on port 3307 as MARIADB_URL."
+        type: string
+        default: ""
       clickhouse-image:
         type: string
         default: ""
@@ -105,6 +109,18 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+      mariadb:
+        image: ${{ inputs.mariadb-image }}
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: ${{ inputs.db-name }}
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
       clickhouse:
         image: ${{ inputs.clickhouse-image }}
         env:
@@ -130,6 +146,7 @@ jobs:
           MONGO: ${{ inputs.mongo-image }}
           POSTGRES: ${{ inputs.postgres-image }}
           MYSQL: ${{ inputs.mysql-image }}
+          MARIADB: ${{ inputs.mariadb-image }}
           CLICKHOUSE: ${{ inputs.clickhouse-image }}
           DB: ${{ inputs.db-name }}
           EXTRA: ${{ inputs.extra-env }}
@@ -142,6 +159,7 @@ jobs:
             [ -n "$MONGO" ] && echo "MONGO_URL=mongodb://localhost:27017"
             [ -n "$POSTGRES" ] && echo "POSTGRES_URL=postgres://postgres:postgres@localhost:5432/$DB"
             [ -n "$MYSQL" ] && echo "MYSQL_URL=mysql://root:root@127.0.0.1:3306/$DB"
+            [ -n "$MARIADB" ] && echo "MARIADB_URL=mysql://root:root@127.0.0.1:3307/$DB"
             if [ -n "$CLICKHOUSE" ]; then
               echo "CLICKHOUSE_URL=http://localhost:8123"
               echo "CLICKHOUSE_USER=default"

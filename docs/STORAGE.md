@@ -245,6 +245,19 @@ const storage = createDrizzleStorage({ db: drizzle(pool), table: kv }); // diale
   ALTER TABLE xtandard_kv MODIFY `key` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
   ```
 
+#### MariaDB
+
+The same driver, table factory and `drizzle-orm/mysql2` database work on MariaDB (10.6+; the kit's
+CI runs the conformance suite on MariaDB 11). MariaDB stores `json` as checked text and has no
+`CAST(… AS JSON)`, so the driver uses other statements there:
+
+- The first write that hits the JSON-cast parse error switches the driver to MariaDB's statements
+  for its lifetime. Pass `mysqlServer: "mariadb"` to `createDrizzleStorage` to skip that probe.
+- A trailing-space collision (below) keeps the stored row and then throws `KeyCollisionError`,
+  whose migration SQL names `utf8mb4_nopad_bin`.
+- Compare-and-swap compares the canonical JSON text, with the structural fallback for values
+  written in another key order (as on SQLite).
+
 #### MySQL: PAD SPACE
 
 `utf8mb4_bin` is a **PAD SPACE** collation: it ignores trailing spaces, so `"app/a "` and
@@ -459,7 +472,7 @@ runStorageConformance("postgres", () => createPostgresStorage({ client, table: f
   sets, a repeating SCAN and glob PSUBSCRIBE. A product's own Lua scripts can be answered through
   `fakeRedis({ eval })`, which returns `undefined` to fall through to the kit's.
 - Live backends are gated by environment variables only: `REDIS_URL`, `REDIS_JSON_URL`,
-  `MONGO_URL`, `POSTGRES_URL`, `MYSQL_URL`.
+  `MONGO_URL`, `POSTGRES_URL`, `MYSQL_URL`, `MARIADB_URL`.
 
 ## Migration notes for products
 

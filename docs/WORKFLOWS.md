@@ -41,14 +41,15 @@ jobs:
 | ------------------------------------------------------------- | ---------------------------------------------- |
 | `bun-version`                                                 | `1.3.14`                                       |
 | `redis-image`, `mongo-image`, `postgres-image`, `mysql-image` | `redis:8`, `mongo:7`, `postgres:16`, `mysql:8` |
-| `clickhouse-image`                                            | `""` (skipped)                                 |
+| `mariadb-image`, `clickhouse-image`                           | `""` (skipped)                                 |
 | `db-name`                                                     | `xtandard` (the Postgres/MySQL database)       |
 | `coverage`, `test-bun`, `build`                               | `true`                                         |
 | `typecheck-examples`, `e2e`                                   | `false`                                        |
 | `extra-env`                                                   | `{}` (a JSON object)                           |
 
 A service whose image input is empty doesn't run, and only the running services' URLs are exported
-(`REDIS_URL`, `MONGO_URL`, `POSTGRES_URL`, `MYSQL_URL`, `CLICKHOUSE_URL`). `redis:8` has RedisJSON
+(`REDIS_URL`, `MONGO_URL`, `POSTGRES_URL`, `MYSQL_URL`, `MARIADB_URL` on port 3307,
+`CLICKHOUSE_URL`). `redis:8` has RedisJSON
 built in, so `REDIS_JSON_URL` is set too and the RedisJSON conformance cases run. They never ran in
 CI for four of the five products.
 

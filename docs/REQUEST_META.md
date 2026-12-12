@@ -106,8 +106,9 @@ A missing IP, and an unknown mode, give `undefined`: an unknown mode keeps nothi
 - **`dailySalt(secret, at)`** is `{secret}:{YYYY-MM-DD}`. Without a secret, a per-process random
   value is used, so hashes change on restart. Set a secret in production.
 - **`truncateIp(ip)`** zeroes the last IPv4 octet and keeps the first three IPv6 hextets
-  (`2001:db8:85a3::`). An IPv4-mapped address keeps its prefix (`::ffff:1.2.3.0`). A value that is
-  not an address is returned unchanged.
+  (`2001:db8:85a3::`). An IPv4-mapped address keeps its prefix (`::ffff:1.2.3.0`). Whitespace,
+  `[…]` brackets and an IPv6 zone (`%eth0`) are dropped first. It fails closed: a value that is
+  not an address gives `undefined`, so `protectIp(…, "truncate")` stores nothing.
 - **`sha256Hex(text)`** is the lowercase hex SHA-256 of a UTF-8 string.
 
 Product-specific derivations stay in the product, for example links' daily visitor hash
@@ -175,6 +176,10 @@ above show (ADR 0010). These are the fixes, which apply to both products:
   address first (`2001:db8:0::`). An IPv4-mapped address is truncated as IPv4 (`::ffff:1.2.3.0`)
   instead of being kept whole. Addresses that were never compressed truncate as before. Stored
   values are strings and keep reading.
+- **`truncateIp` on a value that is not an address (0.1.4).** Both copies returned it unchanged,
+  so `"truncate"` could store a raw value it could not parse, such as an IPv6 address with a zone
+  (`fe80::1%eth0`). It now returns `undefined` and nothing is stored. A zone and brackets are
+  stripped first, so those addresses truncate.
 - **`clientIp` with an empty header.** A header that is present but empty (`cf-connecting-ip: `)
   used to stop the lookup. The next header is now read. A single-IP header with a list in it
   yields its first entry.

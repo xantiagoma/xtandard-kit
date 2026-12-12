@@ -85,9 +85,11 @@ export function normalizeIp(ip: string): string {
   return mapped ? (mapped[1] as string) : out.toLowerCase();
 }
 
+/** A dotted-quad IPv4 address with its last octet zeroed, or `undefined` when malformed. */
 function truncateV4(ip: string): string | undefined {
   const parts = ip.split(".");
-  return parts.length === 4 ? `${parts.slice(0, 3).join(".")}.0` : undefined;
+  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return;
+  return `${parts.slice(0, 3).join(".")}.0`;
 }
 
 /** The 8 hextets of an IPv6 address (an IPv4 tail becomes two), or `undefined` when malformed. */
@@ -123,23 +125,31 @@ function hextets(ip: string): number[] | undefined {
 /**
  * Truncate an IP to its network: IPv4 keeps the first three octets (`/24`, last octet `0`), IPv6
  * the first three hextets (`/48`, written `2001:db8:85a3::`). An IPv4-mapped IPv6 address is
- * truncated as IPv4 and keeps its prefix (`::ffff:1.2.3.0`). A value that is not an address is
- * returned unchanged.
+ * truncated as IPv4 and keeps its prefix (`::ffff:1.2.3.0`). Surrounding whitespace, `[…]` brackets
+ * and an IPv6 zone (`%eth0`) are dropped first. It fails closed: a value that is not an address
+ * gives `undefined`, never the input (callers store nothing).
  *
  * @example
  * ```ts
  * truncateIp("203.0.113.42"); // "203.0.113.0"
  * truncateIp("2001:db8:85a3:8d3:1319:8a2e:370:7348"); // "2001:db8:85a3::"
  * truncateIp("2001:db8::1"); // "2001:db8:0::"
+ * truncateIp("not-an-ip"); // undefined
  * ```
  */
-export function truncateIp(ip: string): string {
-  if (!ip.includes(":")) return truncateV4(ip) ?? ip;
-  const mapped = MAPPED_V4.exec(ip);
-  if (mapped)
-    return `${ip.slice(0, ip.length - (mapped[1] as string).length)}${truncateV4(mapped[1] as string)}`;
-  const groups = hextets(ip);
-  if (!groups) return ip;
+export function truncateIp(ip: string): string | undefined {
+  let text = ip.trim();
+  if (text.startsWith("[") && text.endsWith("]")) text = text.slice(1, -1);
+  if (!text.includes(":")) return truncateV4(text);
+  const zone = text.indexOf("%");
+  if (zone >= 0) text = text.slice(0, zone);
+  const mapped = MAPPED_V4.exec(text);
+  if (mapped) {
+    const v4 = truncateV4(mapped[1] as string);
+    return v4 && `${text.slice(0, text.length - (mapped[1] as string).length).toLowerCase()}${v4}`;
+  }
+  const groups = hextets(text);
+  if (!groups) return;
   return `${groups
     .slice(0, 3)
     .map((g) => g.toString(16))
