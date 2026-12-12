@@ -5,6 +5,27 @@ a framework. None of them imports its framework at runtime: Express, Hono and El
 peers, and the app is passed in. Products wrap these in their `xprodPanel` / `xprodElysia`
 helpers, and keep their extras: audit's context, links' redirect, entitlements' guards.
 
+## The socket address — `info.ip`
+
+Every adapter calls the handler as `fetch(request, info)`. `info` is a `ConnectionInfo`,
+`{ ip?: string }`, holding the peer's socket address where the runtime exposes it. The argument is
+optional, so a handler that takes only `request` keeps working. The panel passes `info` on to the
+product's `api(request, path, info)`, and the router exposes it as `call.info`.
+
+| Adapter                                  | `info.ip`                                                                                                                                                                     |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toBunFetch`, `startServer`              | `server.requestIP(request).address` (`bunConnectionInfo`)                                                                                                                     |
+| `toNodeHandler`, `startServer({ node })` | `req.socket.remoteAddress` (`nodeConnectionInfo`)                                                                                                                             |
+| `toExpressMiddleware`                    | `req.ip`, which honours the app's `trust proxy` setting, else the socket address                                                                                              |
+| `toHonoHandler`, `mountPanel`            | from `c.env`: Bun's server, `@hono/node-server`'s `incoming`, Deno's `remoteAddr` (`honoConnectionInfo`); pass `{ ip: (c) => … }` to override, e.g. with Hono's `getConnInfo` |
+| `createPass` (Elysia)                    | `ctx.server.requestIP(ctx.request)` (Elysia on Bun), read before the body is rebuilt                                                                                          |
+| `toNextHandler`                          | none: Next.js doesn't expose it (`info` is `{}`)                                                                                                                              |
+
+Workers have no socket address either; Cloudflare sets `cf-connecting-ip`. Behind a proxy, the socket
+address is the proxy's. Resolve the client with
+`clientIp(request, { trustProxy, socketIp: info?.ip })` from `@xtandard/kit/server/request-meta`.
+Node reports IPv4 clients on a dual-stack socket as `::ffff:a.b.c.d`, and `normalizeIp` unwraps it.
+
 ## Bun — `@xtandard/kit/adapters/bun`
 
 ```ts
@@ -13,7 +34,8 @@ import { toBunFetch } from "@xtandard/kit/adapters/bun";
 Bun.serve({ port: 3000, fetch: toBunFetch(panel.fetch) });
 ```
 
-A passthrough. Bun serves `Request` → `Response` natively.
+A passthrough: Bun serves `Request` → `Response` natively. Bun's `server` argument becomes
+`info.ip`.
 
 ## Node — `@xtandard/kit/adapters/node`
 

@@ -36,17 +36,20 @@ export function createFetchHandler(options: WebhooksPanelOptions) {
 
 Request flow:
 
-| Step | Request                                    | Response                                                       |
-| ---- | ------------------------------------------ | -------------------------------------------------------------- |
-| 1    | `OPTIONS` (with `cors`)                    | preflight `204`                                                |
-| 2    | `GET /healthcheck`                         | `{ ok: true }`, inside the panel (`healthcheck: false` off)    |
-| 3    | anything                                   | the product's `api(request, path)`, unless it returns `null`   |
-| 4    | `GET /api/openapi.json`, `/openapi.json`   | `openapi()` (public)                                           |
-| 5    | any other method                           | `405`, `Allow: GET, HEAD`                                      |
-| 6    | a file in `uiDir`                          | the file; `assets/*` are cached immutable, the rest `no-cache` |
-| 7    | a missing path with an extension (`/x.js`) | `404` (not masked by the SPA)                                  |
-| 8    | anything else                              | the SPA `index.html`, `cache-control: no-cache`                |
+| Step | Request                                    | Response                                                           |
+| ---- | ------------------------------------------ | ------------------------------------------------------------------ |
+| 1    | `OPTIONS` (with `cors`)                    | preflight `204`                                                    |
+| 2    | `GET /healthcheck`                         | `{ ok: true }`, inside the panel (`healthcheck: false` off)        |
+| 3    | anything                                   | the product's `api(request, path, info)`, unless it returns `null` |
+| 4    | `GET /api/openapi.json`, `/openapi.json`   | `openapi()` (public)                                               |
+| 5    | any other method                           | `405`, `Allow: GET, HEAD`                                          |
+| 6    | a file in `uiDir`                          | the file; `assets/*` are cached immutable, the rest `no-cache`     |
+| 7    | a missing path with an extension (`/x.js`) | `404` (not masked by the SPA)                                      |
+| 8    | anything else                              | the SPA `index.html`, `cache-control: no-cache`                    |
 
+- `panel.fetch(request, info?)` takes the adapter's connection info (`info.ip`, the socket address;
+  see [Adapters](ADAPTERS.md)) and passes it to `api` as its third argument, or `{}` when it gets
+  none.
 - `close()` stops every task, once, and is safe to call repeatedly.
 - `intervalTask(every, run)` is an `unref`'d timer. A run that rejects is reported, never thrown.
 - Only links had steps 2 and 8 before; every panel now has them. An embedded panel gets a
@@ -215,6 +218,8 @@ For each request:
 
 - `call.body(schema)` parses the JSON body once and validates it with valibot. An empty body is
   `{}`, and invalid JSON is a 400.
+- `call.info` is the connection info `handle(request, path, info)` received from the panel
+  (`info.ip`, the socket address), or `{}`.
 - Every thrown error goes through `mapError(err, errors)`.
 
 ### OpenAPI
