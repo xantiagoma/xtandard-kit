@@ -165,24 +165,44 @@ export class KeyCollisionError extends Error {
     storedKey: string | undefined,
     table: DrizzleKvTable,
     subpath = SUBPATH,
+    server: MysqlServer = "mysql",
   ) {
     const name = String((table as unknown as Record<symbol, unknown>)[Symbol.for("drizzle:Name")]);
     const type = (table.key as { getSQLType?: () => string }).getSQLType?.() ?? "varchar(512)";
-    const target = type.replace(/COLLATE\s+\w+/i, "COLLATE utf8mb4_0900_bin");
+    const noPad = server === "mariadb" ? "utf8mb4_nopad_bin" : "utf8mb4_0900_bin";
+    const target = type.replace(/COLLATE\s+\w+/i, `COLLATE ${noPad}`);
     const withCollation = /COLLATE/i.test(target)
       ? target
-      : `${target} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin`;
+      : `${target} CHARACTER SET utf8mb4 COLLATE ${noPad}`;
     super(
       `${subpath}: key ${JSON.stringify(key)} collides with the stored key ${JSON.stringify(storedKey)} ` +
-        `in MySQL table \`${name}\`: its key column uses a PAD SPACE collation (utf8mb4_bin), which ` +
+        `in ${server === "mariadb" ? "MariaDB" : "MySQL"} table \`${name}\`: its key column uses a PAD SPACE collation (utf8mb4_bin), which ` +
         "ignores trailing spaces. Nothing was overwritten. Migrate the column to a NO PAD collation: " +
-        `ALTER TABLE \`${name}\` MODIFY \`key\` ${withCollation} NOT NULL; ` +
-        "(on MariaDB use utf8mb4_nopad_bin).",
+        `ALTER TABLE \`${name}\` MODIFY \`key\` ${withCollation} NOT NULL;` +
+        (server === "mariadb" ? "" : " (on MariaDB use utf8mb4_nopad_bin)."),
     );
     this.name = "KeyCollisionError";
     this.key = key;
     this.storedKey = storedKey;
   }
+}
+
+/**
+ * The server behind a `mysql` Drizzle dialect. MariaDB has no `CAST(… AS JSON)` and stores `json`
+ * as checked `LONGTEXT`, so the driver uses other statements there.
+ */
+export type MysqlServer = "mysql" | "mariadb";
+
+/** A parse error (1064) on `… as json`: the server is MariaDB. Possibly wrapped by Drizzle. */
+function isJsonCastParseError(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
+    const { errno, code, sqlMessage, message } = e as Record<string, unknown>;
+    if (errno === 1064 || code === "ER_PARSE_ERROR") {
+      return /json/i.test(`${String(sqlMessage ?? "")} ${String(message ?? "")}`);
+    }
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 /** A MySQL "invalid JSON text" error (3141), possibly wrapped by Drizzle in `cause`. */
@@ -209,6 +229,11 @@ export interface DrizzleStorageOptions {
   table: DrizzleKvTable;
   /** Override dialect detection (normally read from `db`). */
   dialect?: DrizzleDialect;
+  /**
+   * With the `mysql` dialect: the server, when known. By default the driver tries MySQL's statements
+   * and switches to MariaDB's on the first `CAST(… AS JSON)` parse error.
+   */
+  mysqlServer?: MysqlServer;
 }
 
 /**
@@ -235,6 +260,22 @@ export function createDrizzleStorage(options: DrizzleStorageOptions): DrizzleKvS
   const { table } = options;
   const subpath = options.subpath ?? SUBPATH;
   const dialect = options.dialect ?? detectDrizzleDialect(db, subpath);
+  let server: MysqlServer | undefined = options.mysqlServer;
+
+  /** Run MySQL's statement, or MariaDB's once the server is known (or found) to be MariaDB. */
+  async function byServer<T>(mysql: () => Promise<T>, mariadb: () => Promise<T>): Promise<T> {
+    if (server === "mariadb") return mariadb();
+    try {
+      const result = await mysql();
+      server ??= "mysql";
+      return result;
+    } catch (error) {
+      // Concurrent first calls may all fail before one of them switches: each retries.
+      if (server === "mysql" || !isJsonCastParseError(error)) throw error;
+      server = "mariadb";
+      return mariadb();
+    }
+  }
 
   /** The value column as JSON text, so it is parsed exactly once. */
   const rawValue = (sql: SqlTag): SQL =>
@@ -285,20 +326,42 @@ export function createDrizzleStorage(options: DrizzleStorageOptions): DrizzleKvS
         await insert.onConflictDoUpdate!({ target: table.key, set: { value: stored } });
         return;
       }
-      // On a PAD SPACE key column `'a '` hits the row `'a'`: update only a byte-exact match and make
-      // a mismatch fail the statement (an invalid JSON cast) instead of overwriting another key.
+      // On a PAD SPACE key column `'a '` hits the row `'a'`: update only a byte-exact match.
       // `VALUES()` is deprecated since MySQL 8.0.20 but kept: MariaDB has no row alias (`AS new`).
       const sql = await drizzleSql(subpath);
-      try {
-        await insert.onDuplicateKeyUpdate!({
-          set: {
-            value: sql`if(cast(${table.key} as binary) = cast(values(${table.key}) as binary), values(${table.value}), cast(concat('kit-key-collision:', values(${table.key})) as json))`,
-          },
-        });
-      } catch (error) {
-        if (!isInvalidJsonCast(error)) throw error;
-        throw new KeyCollisionError(key, await storedSpelling(sql, key), table, subpath);
-      }
+      const sameKey = sql`cast(${table.key} as binary) = cast(values(${table.key}) as binary)`;
+      await byServer(
+        async () => {
+          // MySQL: a mismatch fails the statement (an invalid JSON cast) instead of overwriting.
+          try {
+            await insert.onDuplicateKeyUpdate!({
+              set: {
+                value: sql`if(${sameKey}, values(${table.value}), cast(concat('kit-key-collision:', values(${table.key})) as json))`,
+              },
+            });
+          } catch (error) {
+            if (!isInvalidJsonCast(error)) throw error;
+            throw new KeyCollisionError(key, await storedSpelling(sql, key), table, subpath);
+          }
+        },
+        async () => {
+          // MariaDB (no JSON cast): a mismatch keeps the stored value, then the write is verified.
+          for (let attempt = 0; ; attempt++) {
+            const result = await db.insert(table).values({ key, value: stored })
+              .onDuplicateKeyUpdate!({
+              set: { value: sql`if(${sameKey}, values(${table.value}), ${table.value})` },
+            });
+            // 2: updated in place. 1: inserted (or, with CLIENT_FOUND_ROWS, an unchanged row);
+            // 0: unchanged, or kept on a collision. Only the byte-exact row tells them apart.
+            if (affectedRows(result) === 2 || (await readRaw(key)) !== null) return;
+            const spelling = await storedSpelling(sql, key);
+            if (spelling !== undefined || attempt >= 2) {
+              throw new KeyCollisionError(key, spelling, table, subpath, "mariadb");
+            }
+            // The colliding row was removed between the two statements: write again.
+          }
+        },
+      );
     },
 
     async removeItem(key: string): Promise<void> {
@@ -356,18 +419,25 @@ export function createDrizzleStorage(options: DrizzleStorageOptions): DrizzleKvS
       if (dialect === "pg") {
         return swapWhere(sql`${table.value} = ${canonicalJson(input.expected)}::jsonb`);
       }
+      /** Text comparison: canonical fast path, then the structural fallback on legacy rows. */
+      const swapText = () =>
+        swapWithFallback<string>(input.expected, {
+          fast: () => swapWhere(sql`${table.value} = ${canonicalJson(input.expected)}`),
+          async read() {
+            const raw = await readRaw(input.key);
+            return raw === null ? null : { raw, value: JSON.parse(raw) as unknown };
+          },
+          swapRaw: (raw) => swapWhere(sql`${table.value} = ${raw}`),
+        });
       if (dialect === "mysql") {
-        return swapWhere(sql`${table.value} = cast(${canonicalJson(input.expected)} as json)`);
+        // MariaDB stores `json` as text and has no JSON cast: compare text, as on SQLite.
+        return byServer(
+          () => swapWhere(sql`${table.value} = cast(${canonicalJson(input.expected)} as json)`),
+          swapText,
+        );
       }
       // SQLite stores text: canonical fast path, then the structural fallback on legacy rows.
-      return swapWithFallback<string>(input.expected, {
-        fast: () => swapWhere(sql`${table.value} = ${canonicalJson(input.expected)}`),
-        async read() {
-          const raw = await readRaw(input.key);
-          return raw === null ? null : { raw, value: JSON.parse(raw) as unknown };
-        },
-        swapRaw: (raw) => swapWhere(sql`${table.value} = ${raw}`),
-      });
+      return swapText();
     },
   };
 }
