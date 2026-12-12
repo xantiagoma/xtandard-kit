@@ -5,6 +5,23 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements, ev = events.
 
+## Unreleased
+
+Fixes and a backwards-compatible addition (ADR 0007: PATCH); products pick them up through
+`^0.1` (refresh lockfiles, rebuild the UI).
+
+### Fixed
+
+- **The `ShellFrame` header works on narrow panels (all products; reported by fl).** It was one
+  `h-14` row that never wrapped, so wide header controls were squeezed or clipped (flags moved its
+  switchers into a bar of its own below 1024px). When the header is narrower than the new
+  `stackBelow` prop (`"sm"` | `"md"` (default) | `"lg"`), `switcher` and `headerExtra` now move to a
+  wrapping row under the brand. The width is measured with a CSS container query, so embeds in a
+  narrow column stack too. The title truncates instead of the controls, and comboboxes and selects
+  keep `min-w-32`. Wide panels keep the same 56px row. New export: `ShellStackBreakpoint`.
+  Browser tests at 390px (viewport, and a column on a wide page) with two comboboxes and a button.
+  See `docs/UI.md`.
+
 ## v0.1.5
 
 Fixes (ADR 0007: PATCH). `api-surface --diff` against 0.1.4: 4 added (`shareElysia2Types` and

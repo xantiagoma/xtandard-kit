@@ -69,6 +69,7 @@ export {
   type ShellConfigBase,
   type ShellConfigState,
   type ShellFrameProps,
+  type ShellStackBreakpoint,
   type ShellTab,
   type UseShellConfigOptions,
   type UseShellNavOptions,
