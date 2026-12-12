@@ -5,6 +5,24 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements, ev = events.
 
+## Unreleased
+
+Fixes (ADR 0007: PATCH). Products must rebuild and release a patch: the fix is in their published
+`dist/types-elysia2/`, so a lockfile refresh alone does not reach users.
+
+### Fixed
+
+- **A root-entry engine can be passed to the `/elysia2` API (wh, fl, au, li, en, ev,
+  permissions).** `tsc -p tsconfig.elysia2.build.json` emitted its own copy of every module the
+  adapter reaches, so the `/elysia2` declarations named a different `Events`, `Catalog`, options
+  type, … than the root entry. Code like `eventsPanel({ events })` with `events` from
+  `createEvents({ catalog })` failed with "Two different types with this name exist".
+  `xtandard-kit fix-elysia2-types` now also runs the new `shareElysia2Types`: every module that does
+  not import `elysia` re-exports the pack's own declarations (located by rolldown's
+  `//#region src/<module>.d.ts` markers), and only the Elysia-specific declarations stay. A fixture
+  test runs the real pack and tsc and type-checks a consumer passing a root object to `/elysia2`.
+  No product script changes: rebuild with kit 0.1.5. See `docs/BUILD.md`.
+
 ## v0.1.4
 
 Fixes (ADR 0007: PATCH); products pick them up through `^0.1` (refresh lockfiles).

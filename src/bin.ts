@@ -2,7 +2,7 @@
  * The `xtandard-kit` command: build-time helpers for the xtandard products.
  *
  * - `scope-embed-css --scope .xtandard-x [--css dist/react.css]`
- * - `fix-elysia2-types [--dir dist/types-elysia2]`
+ * - `fix-elysia2-types [--dir dist/types-elysia2] [--pack-dir dist]`
  * - `api-surface <dist-or-pkg-dir> [--out file]` and `api-surface --diff before.json after.json`
  *
  * @module
@@ -10,7 +10,7 @@
 
 import { readFile, writeFile } from "node:fs/promises";
 import { apiSurface, diffApiSurface, type ApiSurface } from "./build/api-surface.ts";
-import { fixElysia2Types } from "./build/fix-elysia2-types.ts";
+import { fixElysia2Types, shareElysia2Types } from "./build/fix-elysia2-types.ts";
 import { scopeCssFile } from "./build/scope-css.ts";
 
 const HELP = `xtandard-kit <command> [options]
@@ -19,9 +19,11 @@ Commands:
   scope-embed-css --scope <.class> [--css <file>]
       Scope the React-embed stylesheet (default dist/react.css) under the wrapper class,
       then fail if any rule still leaks onto the host page.
-  fix-elysia2-types [--dir <dir>]
+  fix-elysia2-types [--dir <dir>] [--pack-dir <dir>]
       Rewrite "elysia-v2" specifiers to "elysia" in the Elysia 2 declarations
-      (default dist/types-elysia2).
+      (default dist/types-elysia2), then point every module that does not import
+      elysia at the pack's shared declarations (default: the parent of --dir), so root types are
+      the same types in /elysia2.
   api-surface <dist-or-pkg-dir> [--out <file>]
       Print (or write) every exports subpath's runtime and declaration names as JSON.
   api-surface --diff <before.json> <after.json>
@@ -81,6 +83,10 @@ async function fixTypes(argv: string[], io: CliIo): Promise<number> {
   const dir = option(argv, "--dir") ?? "dist/types-elysia2";
   const n = await fixElysia2Types({ dir });
   io.out(`fix-elysia2-types: rewrote elysia-v2 → elysia in ${n} file(s)\n`);
+  const shared = await shareElysia2Types({ dir, packDir: option(argv, "--pack-dir") });
+  io.out(
+    `fix-elysia2-types: ${shared.names} declaration(s) in ${shared.files} file(s) now re-export the pack's; kept ${shared.kept.length} elysia module(s)\n`,
+  );
   return 0;
 }
 
