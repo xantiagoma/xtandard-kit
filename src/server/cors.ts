@@ -8,6 +8,8 @@
  * @module
  */
 
+import { CSRF_HEADER } from "../internal/csrf-header.ts";
+
 /** CORS configuration for the panel handler. */
 export interface CorsOptions {
   /**
@@ -24,7 +26,8 @@ export interface CorsOptions {
   /**
    * Allowed request headers advertised in preflight. Default: reflect the
    * request's `Access-Control-Request-Headers`, falling back to
-   * `Content-Type, Authorization`.
+   * `Content-Type, Authorization`. An explicit list always also allows
+   * `X-Xtandard-Csrf`, the header the kit's UI client adds to bodyless `POST`s.
    */
   headers?: string[];
   /** `Access-Control-Max-Age` (seconds) for the preflight cache. */
@@ -94,9 +97,14 @@ export function preflightResponse(request: Request, cors: CorsOptions): Response
     (cors.methods ?? []).join(",") || DEFAULT_METHODS,
   );
   const requestedHeaders = request.headers.get("access-control-request-headers");
+  const listed = cors.headers?.length
+    ? cors.headers.some((h) => h.toLowerCase() === CSRF_HEADER)
+      ? cors.headers
+      : [...cors.headers, CSRF_HEADER]
+    : undefined;
   response.headers.set(
     "access-control-allow-headers",
-    cors.headers?.join(",") || requestedHeaders || "Content-Type, Authorization",
+    listed?.join(",") || requestedHeaders || "Content-Type, Authorization",
   );
   if (cors.maxAge !== undefined) {
     response.headers.set("access-control-max-age", String(cors.maxAge));

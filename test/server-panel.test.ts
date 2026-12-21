@@ -240,7 +240,8 @@ describe("cors", () => {
       maxAge: 600,
     });
     expect(custom.headers.get("access-control-allow-methods")).toBe("GET");
-    expect(custom.headers.get("access-control-allow-headers")).toBe("X-A,X-B");
+    // An explicit list also allows the CSRF header the kit's UI client sends.
+    expect(custom.headers.get("access-control-allow-headers")).toBe("X-A,X-B,x-xtandard-csrf");
     expect(custom.headers.get("access-control-max-age")).toBe("600");
   });
 });

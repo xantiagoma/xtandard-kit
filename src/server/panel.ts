@@ -8,12 +8,14 @@
  * Request flow:
  *
  * 1. `OPTIONS` with `cors` set → preflight `204`.
- * 2. `GET|HEAD /healthcheck` → `{ ok: true }`.
- * 3. The product's `api(request, path)`; a non-`null` response wins.
- * 4. `GET|HEAD /api/openapi.json` (and `/openapi.json`) when `openapi` is set.
- * 5. Any other method → `405` (`Allow: GET, HEAD`).
- * 6. A static asset from `uiDir`; a miss on an asset-looking path → `404`.
- * 7. The SPA `index.html` with the bootstrap injected, `cache-control: no-cache`.
+ * 2. Any other method than `GET`, `HEAD` or `OPTIONS` → the CSRF check (`csrf`, on by default):
+ *    a cross-site form-style request gets `403` (see `checkCsrf`).
+ * 3. `GET|HEAD /healthcheck` → `{ ok: true }`.
+ * 4. The product's `api(request, path)`; a non-`null` response wins.
+ * 5. `GET|HEAD /api/openapi.json` (and `/openapi.json`) when `openapi` is set.
+ * 6. Any other method → `405` (`Allow: GET, HEAD`).
+ * 7. A static asset from `uiDir`; a miss on an asset-looking path → `404`.
+ * 8. The SPA `index.html` with the bootstrap injected, `cache-control: no-cache`.
  *
  * @module
  */
@@ -22,6 +24,7 @@ import type { ConnectionInfo } from "../adapters/node.ts";
 import { durationToMs, type Duration } from "../util/duration.ts";
 import { normalizeBasePath, stripBasePath } from "./base-path.ts";
 import { applyCorsHeaders, preflightResponse, type CorsOptions } from "./cors.ts";
+import { checkCsrf, type CsrfOptions } from "./csrf.ts";
 import { json } from "./http.ts";
 import { renderIndexHtml } from "./render-index-html.ts";
 import { looksLikeAsset, serveStaticAsset } from "./static-assets.ts";
@@ -51,6 +54,13 @@ export interface PanelOptions {
   uiDir?: string | undefined;
   /** Answer CORS preflights and decorate every response. */
   cors?: CorsOptions;
+  /**
+   * The CSRF check on requests other than `GET`, `HEAD` and `OPTIONS` (see `checkCsrf`): a
+   * cross-site form-style request (a form post, a bodyless `POST`) without a bearer token gets
+   * `403`, unless its origin is in `allowedOrigins` or allowed by `cors`. On by default; `false`
+   * (or `{ enabled: false }`) turns it off.
+   */
+  csrf?: CsrfOptions | false;
   /**
    * The product's API router. Receives the base-path-stripped path and the
    * adapter's connection info (`info.ip`, the socket address; `{}` when the
@@ -108,6 +118,7 @@ const OPENAPI_PATHS = new Set(["/api/openapi.json", "/openapi.json"]);
 export function createPanelHandler(options: PanelOptions): PanelHandler {
   const basePath = normalizeBasePath(options.basePath);
   const { cors, uiDir } = options;
+  const csrf = options.csrf === false ? { enabled: false } : (options.csrf ?? {});
   const healthcheck = options.healthcheck ?? "/healthcheck";
   const tasks = [...(options.tasks ?? [])];
   for (const task of tasks) task.start?.();
@@ -124,6 +135,11 @@ export function createPanelHandler(options: PanelOptions): PanelHandler {
   async function respond(request: Request, info: ConnectionInfo): Promise<Response> {
     const path = stripBasePath(new URL(request.url).pathname, basePath);
     const read = request.method === "GET" || request.method === "HEAD";
+
+    if (!read) {
+      const blocked = checkCsrf(request, csrf, cors);
+      if (blocked) return blocked;
+    }
 
     if (read && healthcheck !== false && path === healthcheck) return json({ ok: true });
 

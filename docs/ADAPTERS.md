@@ -26,6 +26,18 @@ address is the proxy's. Resolve the client with
 `clientIp(request, { trustProxy, socketIp: info?.ip })` from `@xtandard/kit/server/request-meta`.
 Node reports IPv4 clients on a dual-stack socket as `::ffff:a.b.c.d`, and `normalizeIp` unwraps it.
 
+## The framework context — `requestContext`
+
+The Elysia, Hono, Express and Node adapters also attach their framework's context to the `Request`
+they hand the handler: Elysia's handler context, Hono's `c`, Express's `req`, Node's
+`IncomingMessage`. `requestContext(request)` (from `@xtandard/kit/adapters/node`) returns
+`{ adapter, ctx }`, or `undefined`. `delegatedAuth` passes it to your `authenticate`, so a principal
+your framework resolved is reused ([Auth](AUTH.md#reusing-the-principal-your-framework-resolved)).
+
+The link is a `WeakMap` keyed by the `Request` object, kept on `globalThis`, so every copy of the
+kit sees it. A handler that builds a new `Request` loses it. A custom adapter attaches its own with
+`setRequestContext(request, { adapter: "fastify", ctx: req })`.
+
 ## Bun — `@xtandard/kit/adapters/bun`
 
 ```ts

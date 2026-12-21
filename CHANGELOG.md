@@ -5,6 +5,41 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements, ev = events.
 
+## Unreleased
+
+### Security
+
+- **Every panel checks for CSRF, on by default (wh, fl, au, li, en, ev, permissions; reported by
+  fl).** Panel handlers had no CSRF defence: product routers parse JSON whatever the
+  `Content-Type`, and several actions are bodyless `POST`s, so a cookie-session panel relied on
+  `SameSite=Lax` alone. `createPanelHandler` now checks every request that is not `GET`, `HEAD` or
+  `OPTIONS` before the product's API. It blocks (`403 { code: "CSRF" }`) a request a cross-site
+  page can send without a CORS preflight (a `POST` with no `Content-Type` or a form one, and no
+  bearer token) unless `Sec-Fetch-Site` says it is same-origin, or its `Origin` is the request
+  host, in the new `csrf.allowedOrigins`, or allowed by the panel's `cors`. Bearer and API-key
+  requests, JSON requests, `PUT`/`PATCH`/`DELETE` and non-browser clients (no `Origin`) pass. New
+  panel option `csrf: { allowedOrigins, enabled }` (or `false`), and new exports `checkCsrf`,
+  `csrfVerdict`, `isSimpleRequest`, `CSRF_HEADER` and `CsrfOptions` from `@xtandard/kit/server`.
+  The UI client adds `X-Xtandard-Csrf: 1` to `POST`s without a JSON body, and an explicit
+  `cors.headers` list allows it. Unit tests, and browser tests (a cross-site form post is blocked;
+  same-origin, an allowed origin, bearer and JSON pass). Deployment recipes in `docs/SERVER.md`.
+  Products: forward a `csrf` option from their panel options, and rebuild their UI.
+
+### Added
+
+- **`createDrizzleStorage({ run })`: route every operation through your runner (reported by fl).**
+  The driver ran each statement on `db` in auto-commit mode, so an app with row-level security
+  everywhere could not set its tenant first. `run: (fn) => db.transaction(async (tx) => { await
+  tx.execute(sql`select set_config('app.tenant', …, true)`); return fn(tx); })` runs each operation,
+  every statement of it, on the transaction. Type tests, and RLS tests on PGlite and on a live
+  Postgres (a tenant role and policy; each tenant sees and writes only its own keys).
+- **`delegatedAuth` receives the framework context (reported by fl).** `authenticate(request, ctx,
+  context)` now also gets the context the request arrived with: Elysia's (with `derive` /
+  `resolve`), Hono's `c`, Express's `req`, Node's `IncomingMessage`. So a principal the framework
+  already resolved is reused. The Elysia, Hono, Express and Node adapters attach it; new exports
+  `requestContext`, `setRequestContext`, `RequestContext` and `RequestContextAdapter` from
+  `@xtandard/kit/adapters/node`. One-argument resolvers keep working. See `docs/AUTH.md`.
+
 ## v0.1.6
 
 Fixes and a backwards-compatible addition (ADR 0007: PATCH); products pick them up through

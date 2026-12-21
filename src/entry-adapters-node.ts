@@ -21,3 +21,9 @@ export {
   type NodeRequest,
   type ToWebRequestOptions,
 } from "./adapters/node.ts";
+export {
+  requestContext,
+  setRequestContext,
+  type RequestContext,
+  type RequestContextAdapter,
+} from "./adapters/request-context.ts";

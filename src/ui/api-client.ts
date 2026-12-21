@@ -7,6 +7,8 @@
  * @module
  */
 
+import { CSRF_HEADER, formLike } from "../internal/csrf-header.ts";
+
 /** The subset of `fetch` the client uses (the global `fetch` satisfies it). */
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -145,6 +147,11 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
     if (typeof init?.body === "string") headers.set("content-type", "application/json");
     if (token) headers.set("authorization", `Bearer ${token}`);
     new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+    // A POST a cross-site form could also send (no body, form data, text/plain) carries the CSRF
+    // header, so it is preflighted cross-origin and passes the panel's CSRF check.
+    if ((init?.method ?? "GET").toUpperCase() === "POST" && formLike(headers.get("content-type"))) {
+      headers.set(CSRF_HEADER, "1");
+    }
     const res = await fetchImpl(apiUrl(path), {
       credentials,
       ...init,

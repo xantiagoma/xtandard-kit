@@ -175,3 +175,53 @@ test.describe("shell header on a narrow panel", () => {
     expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 });
+
+// The panel's CSRF check against what a real browser sends (Sec-Fetch-Site, Origin, preflights).
+// `127.0.0.1` and `localhost` are different sites: a page on one posting to the other is cross-site.
+test.describe("panel CSRF check in a browser", () => {
+  const PANEL = "http://localhost:3511";
+  const APP = "http://127.0.0.1:3511";
+
+  async function submitForm(page: Page, from: string, action: string) {
+    await page.goto(`${from}/form?action=${encodeURIComponent(action)}`);
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/do")),
+      page.click("button"),
+    ]);
+    return { status: response.status(), body: await response.text() };
+  }
+
+  test("a cross-site form post is blocked", async ({ page }) => {
+    const res = await submitForm(page, APP, `${PANEL}/csrf/api/do`);
+    expect(res.status).toBe(403);
+    expect(res.body).toContain('"code":"CSRF"');
+  });
+
+  test("a same-origin form post passes", async ({ page }) => {
+    const res = await submitForm(page, PANEL, `${PANEL}/csrf/api/do`);
+    expect(res).toEqual({ status: 200, body: '{"ok":true}' });
+  });
+
+  test("a form post from an origin the panel's cors allows passes", async ({ page }) => {
+    const res = await submitForm(page, APP, `${PANEL}/csrf-cors/api/do`);
+    expect(res).toEqual({ status: 200, body: '{"ok":true}' });
+  });
+
+  test("cross-site fetch: bearer, JSON and the CSRF header pass; a simple POST does not", async ({
+    page,
+  }) => {
+    await page.goto(`${APP}/form?action=/`);
+    const statuses = await page.evaluate(async (url) => {
+      const post = async (init: RequestInit) =>
+        (await fetch(url, { method: "POST", ...init })).status;
+      return {
+        bearer: await post({ headers: { authorization: "Bearer t_1" } }),
+        json: await post({ headers: { "content-type": "application/json" }, body: "{}" }),
+        header: await post({ headers: { "x-xtandard-csrf": "1" } }),
+        simple: await post({}),
+        textPlain: await post({ headers: { "content-type": "text/plain" }, body: "{}" }),
+      };
+    }, `${PANEL}/csrf-open/api/do`);
+    expect(statuses).toEqual({ bearer: 200, json: 200, header: 200, simple: 403, textPlain: 403 });
+  });
+});

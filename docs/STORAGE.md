@@ -215,6 +215,27 @@ import { createDrizzleStorage } from "@xtandard/kit/storage/drizzle";
 const storage = createDrizzleStorage({ db: drizzle(pool), table: kv }); // dialect read from db
 ```
 
+- **`run`: route every operation through your runner.** By default each operation runs on `db`
+  in auto-commit mode. With `run`, each operation (`getItem`, `setItem`, `compareAndSwap`…) is one
+  call to `run(fn)`, and all its statements run on the `db` you pass to `fn`: a transaction that
+  sets the tenant first, for row-level security everywhere; a replica router; a retry wrapper.
+  `db` is then only read for the dialect (or pass `dialect`).
+
+  ```ts
+  const storage = createDrizzleStorage({
+    db,
+    table: kv,
+    run: (fn) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('app.tenant', ${currentTenant()}, true)`); // SET LOCAL
+        return fn(tx);
+      }),
+  });
+  ```
+
+  A generic runner you already have fits as is: `run: withTenant`, where
+  `withTenant<T>(fn: (tx: Tx) => Promise<T>): Promise<T>`.
+
 - The table factories take a **required** `name` (products pass their persisted name; ADR 0005)
   and `extraColumns` / `extraIndexes`; `pgKvTable` takes `schema`, `mysqlKvTable` takes `keyLength`
   (default 512). Keys are `text COLLATE "C"` (pg), `varchar … COLLATE utf8mb4_bin` (MySQL) or `text`

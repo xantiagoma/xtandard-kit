@@ -230,6 +230,27 @@ export interface DrizzleStorageOptions {
   /** Override dialect detection (normally read from `db`). */
   dialect?: DrizzleDialect;
   /**
+   * Run each operation through your own runner instead of on `db` directly: a transaction that
+   * sets the tenant first (`SET LOCAL`, `set_config(…, true)`) for row-level security, a
+   * read-replica router, a retry wrapper. Called once per operation (`getItem`, `setItem`,
+   * `compareAndSwap`…); every statement of that operation runs on the `db` it passes to `fn`
+   * (usually the transaction). `db` itself is then only read for the dialect.
+   *
+   * @example
+   * ```ts
+   * createDrizzleStorage({
+   *   db,
+   *   table: kv,
+   *   run: (fn) =>
+   *     db.transaction(async (tx) => {
+   *       await tx.execute(sql`select set_config('app.tenant', ${tenantId()}, true)`);
+   *       return fn(tx);
+   *     }),
+   * });
+   * ```
+   */
+  run?: <T>(fn: (db: unknown) => Promise<T>) => Promise<T>;
+  /**
    * With the `mysql` dialect: the server, when known. By default the driver tries MySQL's statements
    * and switches to MariaDB's on the first `CAST(… AS JSON)` parse error.
    */
@@ -256,23 +277,57 @@ export type DrizzleKvStorage = CompareAndSwapKvStorage;
  * ```
  */
 export function createDrizzleStorage(options: DrizzleStorageOptions): DrizzleKvStorage {
-  const db = options.db as DrizzleLikeDatabase;
-  const { table } = options;
   const subpath = options.subpath ?? SUBPATH;
-  const dialect = options.dialect ?? detectDrizzleDialect(db, subpath);
-  let server: MysqlServer | undefined = options.mysqlServer;
+  const dialect = options.dialect ?? detectDrizzleDialect(options.db, subpath);
+  const state: DriverState = { server: options.mysqlServer };
+  const direct = drizzleOps(
+    options.db as DrizzleLikeDatabase,
+    options.table,
+    dialect,
+    subpath,
+    state,
+  );
+  const { run } = options;
+  if (!run) return direct;
+  if (typeof run !== "function") {
+    throw new TypeError(`${subpath}: \`run\` must be a function \`(fn) => fn(db)\`.`);
+  }
+  /** One operation, on the `db` the runner hands over. */
+  const via = <T>(op: (ops: DrizzleKvStorage) => Promise<T>): Promise<T> =>
+    run((db) => op(drizzleOps(db as DrizzleLikeDatabase, options.table, dialect, subpath, state)));
+  return {
+    getItem: <T>(key: string) => via((ops) => ops.getItem<T>(key)),
+    setItem: <T>(key: string, value: T) => via((ops) => ops.setItem(key, value)),
+    removeItem: (key: string) => via((ops) => ops.removeItem(key)),
+    getKeys: (prefix: string) => via((ops) => ops.getKeys(prefix)),
+    compareAndSwap: <T>(input: CompareAndSwapInput<T>) => via((ops) => ops.compareAndSwap(input)),
+  };
+}
 
+/** What every operation of one storage shares: the MySQL server, once known. */
+interface DriverState {
+  server: MysqlServer | undefined;
+}
+
+/** The storage operations, every statement on `db`. */
+function drizzleOps(
+  db: DrizzleLikeDatabase,
+  table: DrizzleKvTable,
+  dialect: DrizzleDialect,
+  subpath: string,
+  state: DriverState,
+): DrizzleKvStorage {
   /** Run MySQL's statement, or MariaDB's once the server is known (or found) to be MariaDB. */
   async function byServer<T>(mysql: () => Promise<T>, mariadb: () => Promise<T>): Promise<T> {
-    if (server === "mariadb") return mariadb();
+    if (state.server === "mariadb") return mariadb();
     try {
       const result = await mysql();
-      server ??= "mysql";
+      state.server ??= "mysql";
       return result;
     } catch (error) {
       // Concurrent first calls may all fail before one of them switches: each retries.
-      if (server === "mysql" || !isJsonCastParseError(error)) throw error;
-      server = "mariadb";
+      if (state.server === "mysql" || !isJsonCastParseError(error)) throw error;
+      state.server = "mariadb";
       return mariadb();
     }
   }

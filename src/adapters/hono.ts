@@ -21,6 +21,7 @@
 
 import { bunConnectionInfo } from "./bun.ts";
 import { connectionInfo, type ConnectionInfo, type FetchHandler } from "./node.ts";
+import { setRequestContext } from "./request-context.ts";
 
 /** The part of a Hono context the helpers read. */
 export interface HonoContextLike {
@@ -67,11 +68,18 @@ export function honoConnectionInfo(c: HonoContextLike): ConnectionInfo {
   return connectionInfo(env.incoming?.socket?.remoteAddress ?? env.remoteAddr?.hostname);
 }
 
-/** A Hono handler that forwards the raw request, and its {@link ConnectionInfo}, to `fetch`. */
+/**
+ * A Hono handler that forwards the raw request, and its {@link ConnectionInfo}, to `fetch`. The
+ * request carries `c` as its context (`requestContext(request)`, read by `delegatedAuth`), so
+ * `c.get("user")` set by your middleware is reused.
+ */
 export const toHonoHandler =
   (fetch: FetchHandler, options: HonoHandlerOptions = {}) =>
   (c: HonoContextLike): Response | Promise<Response> =>
-    fetch(c.req.raw, options.ip ? connectionInfo(options.ip(c)) : honoConnectionInfo(c));
+    fetch(
+      setRequestContext(c.req.raw, { adapter: "hono", ctx: c }),
+      options.ip ? connectionInfo(options.ip(c)) : honoConnectionInfo(c),
+    );
 
 /**
  * Route `path` (default `"*"`, everything) to `fetch` on `app`, for every
