@@ -5,7 +5,15 @@ MINOR bump is breaking, a PATCH bump is a fix or a backwards-compatible addition
 entry names the products it affects: wh = webhooks, fl = flags, au = audit, li = links,
 en = entitlements, ev = events.
 
-## Unreleased
+## v0.1.7
+
+A security fix and backwards-compatible additions (ADR 0007: PATCH); products pick them up through
+`^0.1` (refresh lockfiles). The CSRF check is on in every panel as soon as the lockfile resolves
+0.1.7. `api-surface --diff` against 0.1.6: 17 added (`checkCsrf`, `csrfVerdict`,
+`isSimpleRequest`, `CSRF_HEADER`, `CsrfOptions`, `CsrfVerdict`, `requestContext`,
+`setRequestContext`, `RequestContext`, `RequestContextAdapter`, runtime and types), 0 removed.
+Products: forward a `csrf` option from their panel options, rebuild their UI (the client's CSRF
+header), and rebuild images.
 
 ### Security
 
@@ -23,7 +31,7 @@ en = entitlements, ev = events.
   The UI client adds `X-Xtandard-Csrf: 1` to `POST`s without a JSON body, and an explicit
   `cors.headers` list allows it. Unit tests, and browser tests (a cross-site form post is blocked;
   same-origin, an allowed origin, bearer and JSON pass). Deployment recipes in `docs/SERVER.md`.
-  Products: forward a `csrf` option from their panel options, and rebuild their UI.
+  Products: forward a `csrf` option from their panel options, and rebuild their UI (#46).
 
 ### Added
 
@@ -32,13 +40,13 @@ en = entitlements, ev = events.
   everywhere could not set its tenant first. `run: (fn) => db.transaction(async (tx) => { await
   tx.execute(sql`select set_config('app.tenant', …, true)`); return fn(tx); })` runs each operation,
   every statement of it, on the transaction. Type tests, and RLS tests on PGlite and on a live
-  Postgres (a tenant role and policy; each tenant sees and writes only its own keys).
+  Postgres (a tenant role and policy; each tenant sees and writes only its own keys) (#46).
 - **`delegatedAuth` receives the framework context (reported by fl).** `authenticate(request, ctx,
   context)` now also gets the context the request arrived with: Elysia's (with `derive` /
   `resolve`), Hono's `c`, Express's `req`, Node's `IncomingMessage`. So a principal the framework
   already resolved is reused. The Elysia, Hono, Express and Node adapters attach it; new exports
   `requestContext`, `setRequestContext`, `RequestContext` and `RequestContextAdapter` from
-  `@xtandard/kit/adapters/node`. One-argument resolvers keep working. See `docs/AUTH.md`.
+  `@xtandard/kit/adapters/node`. One-argument resolvers keep working. See `docs/AUTH.md` (#46).
 
 ## v0.1.6
 
