@@ -14,6 +14,14 @@
 export { normalizeBasePath, stripBasePath } from "./server/base-path.ts";
 export { applyCorsHeaders, preflightResponse, type CorsOptions } from "./server/cors.ts";
 export {
+  checkCsrf,
+  CSRF_HEADER,
+  csrfVerdict,
+  isSimpleRequest,
+  type CsrfOptions,
+  type CsrfVerdict,
+} from "./server/csrf.ts";
+export {
   authenticate,
   authorize,
   error,

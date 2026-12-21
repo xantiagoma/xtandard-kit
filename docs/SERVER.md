@@ -39,22 +39,80 @@ Request flow:
 | Step | Request                                    | Response                                                           |
 | ---- | ------------------------------------------ | ------------------------------------------------------------------ |
 | 1    | `OPTIONS` (with `cors`)                    | preflight `204`                                                    |
-| 2    | `GET /healthcheck`                         | `{ ok: true }`, inside the panel (`healthcheck: false` off)        |
-| 3    | anything                                   | the product's `api(request, path, info)`, unless it returns `null` |
-| 4    | `GET /api/openapi.json`, `/openapi.json`   | `openapi()` (public)                                               |
-| 5    | any other method                           | `405`, `Allow: GET, HEAD`                                          |
-| 6    | a file in `uiDir`                          | the file; `assets/*` are cached immutable, the rest `no-cache`     |
-| 7    | a missing path with an extension (`/x.js`) | `404` (not masked by the SPA)                                      |
-| 8    | anything else                              | the SPA `index.html`, `cache-control: no-cache`                    |
+| 2    | not `GET`, `HEAD` or `OPTIONS`             | the [CSRF check](#csrf): `403` for a cross-site form-style request |
+| 3    | `GET /healthcheck`                         | `{ ok: true }`, inside the panel (`healthcheck: false` off)        |
+| 4    | anything                                   | the product's `api(request, path, info)`, unless it returns `null` |
+| 5    | `GET /api/openapi.json`, `/openapi.json`   | `openapi()` (public)                                               |
+| 6    | any other method                           | `405`, `Allow: GET, HEAD`                                          |
+| 7    | a file in `uiDir`                          | the file; `assets/*` are cached immutable, the rest `no-cache`     |
+| 8    | a missing path with an extension (`/x.js`) | `404` (not masked by the SPA)                                      |
+| 9    | anything else                              | the SPA `index.html`, `cache-control: no-cache`                    |
 
 - `panel.fetch(request, info?)` takes the adapter's connection info (`info.ip`, the socket address;
   see [Adapters](ADAPTERS.md)) and passes it to `api` as its third argument, or `{}` when it gets
   none.
 - `close()` stops every task, once, and is safe to call repeatedly.
 - `intervalTask(every, run)` is an `unref`'d timer. A run that rejects is reported, never thrown.
-- Only links had steps 2 and 8 before; every panel now has them. An embedded panel gets a
+- Only links had steps 3 and 9 before; every panel now has them. An embedded panel gets a
   healthcheck, and an upgrade never serves a stale `index.html` that points at deleted hashed
   assets.
+
+### CSRF
+
+Cookie sessions make every panel mutation a CSRF target: a page on another site can post a form to
+the panel, and the browser attaches the cookies (`SameSite=Lax` stops that for `POST`, but not for
+a sibling subdomain, nor for cookies set `SameSite=None`). Product routers parse JSON whatever the
+`Content-Type`, and several actions are bodyless `POST`s, so a forged form is enough. The panel
+therefore checks every request that is not `GET`, `HEAD` or `OPTIONS` before the product's API
+runs. **It is on by default.**
+
+A browser sends a cross-site request without a CORS preflight only when it is a _simple_ request:
+`POST`, only safelisted headers, and no `Content-Type` or one of `application/x-www-form-urlencoded`,
+`multipart/form-data`, `text/plain`. Any other request reaches the panel only after a CORS layer
+(the panel's `cors`, or your framework's) allowed its origin. So a mutation passes when:
+
+| Passes                                                                                                       | Why                                                 |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| `Authorization` with a scheme other than `Basic` (a bearer token, an API key)                                | a browser never attaches one by itself              |
+| a method other than `POST`, a non-form `Content-Type` (`application/json`, `text/csv`), or `X-Xtandard-Csrf` | it was preflighted: a CORS layer allowed its origin |
+| `Sec-Fetch-Site: same-origin` (or `none`)                                                                    | the browser says it is same-origin                  |
+| `Origin` in `csrf.allowedOrigins`, or allowed by the panel's `cors.origin` (`"*"` trusts nobody)             | you trust that origin                               |
+| `Origin` equal to the request host (`Host`, `X-Forwarded-Host`), from a browser without `Sec-Fetch-Site`     | same-origin, from an older browser                  |
+| no `Origin` and no `Sec-Fetch-Site`                                                                          | not a browser: curl, a server, a webhook            |
+
+Anything else gets `403 { error, code: "CSRF" }`: a cross-site form post, a bodyless cross-site
+`POST`, a `text/plain` body with JSON in it, `Origin: null`. `Basic` credentials are checked like
+cookies, because browsers replay them.
+
+```ts
+createPanelHandler({
+  // …
+  csrf: { allowedOrigins: ["https://app.example.com"] }, // or (origin) => boolean
+  // csrf: false,                                        // or { enabled: false }: off
+});
+```
+
+The kit's UI client (`createApiClient`) adds `X-Xtandard-Csrf: 1` to `POST`s that have no JSON body
+(bodyless actions, `FormData`, `text/plain`), and an explicit `cors.headers` list always allows that
+header in preflights. For a product that answers routes before the panel, `checkCsrf(request,
+options, cors)` returns the `403` (or `null`), and `csrfVerdict` returns the reason.
+
+#### Deployment recipes
+
+- **Same origin** (the panel mounted in your app, or served at its own origin with its own SPA):
+  nothing to do. Browsers send `Sec-Fetch-Site: same-origin`.
+- **Behind a reverse proxy:** nothing to do for current browsers. For browsers without
+  `Sec-Fetch-Site`, the proxy must pass the public host as `Host` or `X-Forwarded-Host`.
+- **A cross-origin embed with cookies** (the UI on `app.example.com`, the panel on
+  `admin.example.com`): set the panel's `cors: { origin: ["https://app.example.com"], credentials:
+true }`; that origin is then trusted. If your framework handles CORS instead, JSON and
+  `PUT`/`PATCH`/`DELETE` requests already pass. Bodyless `POST`s pass once the UI is built with kit
+  0.1.7 or later (it sends `X-Xtandard-Csrf`); until then, list the origin in `csrf.allowedOrigins`.
+- **Scripts and services:** use a bearer token or an API key, or send JSON. A request with no
+  `Origin` (curl, a backend) is never blocked.
+- **Webhook intake and other server-to-server endpoints:** not affected (no `Origin`).
+- **Opting out:** `csrf: false`, only when something else already guards mutations (a gateway that
+  checks `Origin`, a VPN with no browser access, an anti-CSRF token of your own).
 
 ### UI directory and Workers
 

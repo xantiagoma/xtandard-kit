@@ -2,6 +2,8 @@
 import { Elysia, t } from "elysia";
 import { describe, expect, it } from "vitest";
 import { createPass } from "../src/adapters/elysia.ts";
+import { requestContext } from "../src/adapters/request-context.ts";
+import { delegatedAuth } from "../src/auth/delegated.ts";
 
 const echo = async (request: Request): Promise<Response> =>
   Response.json({
@@ -56,5 +58,36 @@ describe("createPass on Elysia 2", () => {
     const both = new Elysia().use(app("/one")).use(app("/two"));
     expect((await both.handle(req("/one/x", "GET"))).status).toBe(200);
     expect((await both.handle(req("/two/x", "GET"))).status).toBe(200);
+  });
+
+  it("delegatedAuth gets the Elysia context: a principal from the parent's derive", async () => {
+    const auth = delegatedAuth<{ user?: { id: string } | null }>({
+      authenticate: (_request, ctx) => ctx?.user ?? null,
+    });
+    const whoami = async (request: Request) =>
+      Response.json({
+        principal: await auth.authenticate(request),
+        adapter: requestContext(request)?.adapter,
+      });
+    const { pass, plugin } = createPass({ prefix: "/panel", fetch: whoami });
+    const a = new Elysia()
+      .derive(({ headers }) => ({ user: headers["x-user"] ? { id: headers["x-user"] } : null }))
+      .use(
+        new Elysia(plugin)
+          .post("/api/items", { body: t.Object({ name: t.String() }) }, pass)
+          .all("/*", pass),
+      );
+    const get = await a.handle(
+      new Request("http://localhost/panel/api/me", { headers: { "x-user": "u2" } }),
+    );
+    expect(await get.json()).toEqual({ principal: { id: "u2" }, adapter: "elysia" });
+    const post = await a.handle(
+      new Request("http://localhost/panel/api/items", {
+        method: "POST",
+        headers: { "x-user": "u3", "content-type": "application/json" },
+        body: '{"name":"x"}',
+      }),
+    );
+    expect(await post.json()).toEqual({ principal: { id: "u3" }, adapter: "elysia" });
   });
 });

@@ -54,7 +54,11 @@ describe("createApiClient", () => {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer whpt_abc" },
     });
-    expect(r.calls[1]!.init!.headers).toEqual({ authorization: "Bearer whpt_abc" });
+    // An untyped Blob is a body a cross-site form could send: it carries the CSRF header.
+    expect(r.calls[1]!.init!.headers).toEqual({
+      authorization: "Bearer whpt_abc",
+      "x-xtandard-csrf": "1",
+    });
     // One content-type, the caller's (a duplicate would be sent as "application/json, text/csv").
     expect(r.calls[2]!.init!.headers).toEqual({
       "content-type": "text/csv",
@@ -64,6 +68,23 @@ describe("createApiClient", () => {
     await client.req("config");
     expect(r.calls[3]!.init!.headers).toEqual({});
     expect(r.calls[3]!.init!.credentials).toBe("include");
+  });
+
+  it("adds the CSRF header to form-like POSTs only (bodyless, FormData, text/plain)", async () => {
+    const r = recorder();
+    const client = createApiClient({ fetch: r.fetch });
+    await client.send("api/a", { method: "POST" });
+    await client.send("api/b", { method: "post", body: new FormData() });
+    await client.send("api/c", {
+      method: "POST",
+      body: "x",
+      headers: { "content-type": "text/plain" },
+    });
+    await client.send("api/d", { method: "POST", body: "{}" });
+    await client.send("api/e", { method: "DELETE" });
+    await client.send("api/f");
+    const csrf = r.calls.map((c) => (c.init!.headers as Record<string, string>)["x-xtandard-csrf"]);
+    expect(csrf).toEqual(["1", "1", "1", undefined, undefined, undefined]);
   });
 
   it("returns undefined for an empty body and the raw Response from send", async () => {

@@ -18,6 +18,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { setRequestContext } from "./request-context.ts";
 
 /**
  * What the adapter knows about the connection a request arrived on, passed to a
@@ -246,7 +247,8 @@ export interface NodeHandlerOptions extends ToWebRequestOptions {
 
 /**
  * Wrap a fetch handler as a `node:http` request listener. The handler gets the
- * socket address as `info.ip`.
+ * socket address as `info.ip`, and the request carries `req` as its context
+ * (`requestContext(request)`).
  *
  * @example
  * ```ts
@@ -260,7 +262,10 @@ export function toNodeHandler(
 ): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
     void (async () => {
-      const request = await toWebRequest(req, options);
+      const request = setRequestContext(await toWebRequest(req, options), {
+        adapter: "node",
+        ctx: req,
+      });
       await writeWebResponse(res, await fetch(request, nodeConnectionInfo(req)), request);
     })().catch((error: unknown) => {
       if (options.onError) return options.onError(error, req, res);

@@ -5,7 +5,8 @@ import { getTableConfig as mysqlConfig } from "drizzle-orm/mysql-core";
 import { getTableConfig as pgConfig, index, integer, text } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { getTableConfig as sqliteConfig } from "drizzle-orm/sqlite-core";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { sql } from "drizzle-orm";
+import { afterEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import { binVarchar, mysqlKvTable } from "../src/drizzle/mysql.ts";
 import { pgKvTable, textC } from "../src/drizzle/pg.ts";
 import { sqliteKvTable } from "../src/drizzle/sqlite.ts";
@@ -16,6 +17,7 @@ import {
   detectDrizzleDialect,
   KeyCollisionError,
   prefixSuccessor,
+  type DrizzleStorageOptions,
 } from "../src/storage/drizzle.ts";
 import { runStorageConformance } from "../src/storage/testing/conformance.ts";
 import { createTableSql, pglite, uniqueTable } from "./drizzle-helpers.ts";
@@ -77,6 +79,155 @@ runStorageConformance(
     },
   },
 );
+
+let pgRunCurrent = "";
+runStorageConformance(
+  "drizzle (pg/PGlite, every operation through run in a transaction)",
+  async () => {
+    const table = await pgTable();
+    pgRunCurrent = getTableName(table);
+    const db = drizzle(pglite());
+    return createDrizzleStorage({ db, table, run: (fn) => db.transaction((tx) => fn(tx)) });
+  },
+  {
+    t: { describe, test, expect },
+    capabilities: { compareAndSwap: true },
+    timeout: 60_000,
+    seedLegacy: async (_s, key, raw) => {
+      await pglite().query(`INSERT INTO ${pgRunCurrent} (key, value) VALUES ($1, $2::jsonb)`, [
+        key,
+        raw,
+      ]);
+    },
+  },
+);
+
+/** The SQL that makes `table` tenant-scoped: a non-superuser role and a policy on `app.tenant`. */
+const rlsSql = (table: string, role: string) => `
+  CREATE ROLE ${role} NOLOGIN;
+  GRANT SELECT, INSERT, UPDATE, DELETE ON ${table} TO ${role};
+  ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY by_tenant ON ${table}
+    USING (split_part(key, ':', 1) = current_setting('app.tenant', true))
+    WITH CHECK (split_part(key, ':', 1) = current_setting('app.tenant', true));`;
+
+/**
+ * Row-level security through `run`: every operation runs in a transaction that switches to the
+ * tenant role and sets `app.tenant` with `set_config(…, true)` (`SET LOCAL`), so each tenant sees
+ * and writes only its own keys.
+ */
+async function rlsScenario(
+  // oxlint-disable-next-line typescript/no-explicit-any
+  db: any,
+  table: ReturnType<typeof pgKvTable>,
+  role: string,
+): Promise<void> {
+  const runs: string[] = [];
+  const forTenant = (tenant: string) =>
+    createDrizzleStorage({
+      db,
+      table,
+      run: (fn) =>
+        // oxlint-disable-next-line typescript/no-explicit-any
+        db.transaction(async (tx: any) => {
+          runs.push(tenant);
+          await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
+          await tx.execute(sql`select set_config('app.tenant', ${tenant}, true)`);
+          return fn(tx);
+        }),
+    });
+  const acme = forTenant("acme");
+  const beta = forTenant("beta");
+  await acme.setItem("acme:plan", { tier: "pro" });
+  await beta.setItem("beta:plan", { tier: "free" });
+  expect(await acme.getKeys("")).toEqual(["acme:plan"]);
+  expect(await beta.getKeys("")).toEqual(["beta:plan"]);
+  expect(await acme.getItem("beta:plan")).toBeNull();
+  // The policy's WITH CHECK refuses a write outside the tenant.
+  await expect(acme.setItem("beta:plan", { tier: "stolen" })).rejects.toThrow();
+  expect(await beta.getItem("beta:plan")).toEqual({ tier: "free" });
+  expect(
+    await acme.compareAndSwap({ key: "acme:plan", expected: { tier: "pro" }, next: { tier: "x" } }),
+  ).toBe(true);
+  expect(
+    await acme.compareAndSwap<unknown>({ key: "beta:plan", expected: { tier: "free" }, next: 1 }),
+  ).toBe(false);
+  await acme.removeItem("beta:plan");
+  expect(await beta.getItem("beta:plan")).toEqual({ tier: "free" });
+  // One run per operation; the setting is transaction-local, so it never leaks to the pool.
+  expect(runs).toHaveLength(11);
+  const leaked = (await db.execute(sql`select current_setting('app.tenant', true) as t`)) as
+    | { rows: Array<{ t: string | null }> }
+    | Array<{ t: string | null }>;
+  const row = Array.isArray(leaked) ? leaked[0] : leaked.rows[0];
+  expect(row?.t ?? "").toBe("");
+}
+
+describe("createDrizzleStorage run", () => {
+  test("RLS: a per-tenant SET LOCAL runner scopes every operation (PGlite)", async () => {
+    const table = await pgTable();
+    const role = `tenant_${process.pid}_${Date.now()}`;
+    await pglite().exec(rlsSql(getTableName(table), role));
+    await rlsScenario(drizzle(pglite()), table, role);
+  });
+
+  test.skipIf(!process.env.POSTGRES_URL)("RLS on a live Postgres (node-postgres)", async () => {
+    const { default: pg } = await import("pg");
+    const { drizzle: drizzlePg } = await import("drizzle-orm/node-postgres");
+    const pool = new pg.Pool({ connectionString: process.env.POSTGRES_URL, max: 2 });
+    const table = pgKvTable(uniqueTable("rls"));
+    const name = getTableName(table);
+    const role = `tenant_${process.pid}_${Date.now()}`;
+    try {
+      await pool.query(createTableSql(table, "pg"));
+      await pool.query(rlsSql(name, role));
+      await rlsScenario(drizzlePg(pool), table, role);
+    } finally {
+      await pool.query(`DROP TABLE IF EXISTS ${name}`);
+      await pool.query(`DROP ROLE IF EXISTS ${role}`);
+      await pool.end();
+    }
+  });
+
+  test("an operation's statements all run on the db run hands over", async () => {
+    const table = await pgTable();
+    const db = drizzle(pglite());
+    const seen: unknown[] = [];
+    const storage = createDrizzleStorage({
+      // `db` is only read for the dialect: with `dialect` set, it is never used.
+      db: {},
+      dialect: "pg",
+      table,
+      run: async (fn) => {
+        seen.push("run");
+        return fn(db);
+      },
+    });
+    await storage.setItem("k", 1);
+    expect(await storage.compareAndSwap({ key: "k", expected: 1, next: 2 })).toBe(true);
+    expect(await storage.getItem("k")).toBe(2);
+    expect(seen).toEqual(["run", "run", "run"]);
+    expect(() =>
+      createDrizzleStorage({ db, table, run: "nope" as unknown as DrizzleStorageOptions["run"] }),
+    ).toThrow(/`run` must be a function/);
+  });
+
+  test("types: run takes a generic runner, a typed transaction callback included", () => {
+    const db = drizzle(pglite());
+    type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+    const withTenant = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> =>
+      db.transaction(async (tx) => fn(tx));
+    expectTypeOf(withTenant).toMatchTypeOf<NonNullable<DrizzleStorageOptions["run"]>>();
+    expectTypeOf<DrizzleStorageOptions["run"]>().toEqualTypeOf<
+      (<T>(fn: (db: unknown) => Promise<T>) => Promise<T>) | undefined
+    >();
+    const table = pgKvTable("typed_kv");
+    createDrizzleStorage({ db, table, run: withTenant });
+    createDrizzleStorage({ db, table, run: (fn) => db.transaction((tx) => fn(tx)) });
+    // @ts-expect-error a runner must hand a db to fn and return its result
+    createDrizzleStorage({ db, table, run: () => 1 });
+  });
+});
 
 describe("createDrizzleStorage", () => {
   test("detects the dialect from the db, or refuses", () => {

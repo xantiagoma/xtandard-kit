@@ -73,6 +73,59 @@ const auth = delegatedAuth({
 This is where the auth your app already has plugs in. The panel never sees credentials, only the
 principal you resolve. `authenticate` may be sync or async.
 
+#### Reusing the principal your framework resolved
+
+`authenticate(request, ctx, context)` also receives the framework context the request arrived with.
+The kit adapters attach it to the request they hand the panel (see
+[Adapters](ADAPTERS.md#the-framework-context--requestcontext)), so a principal your framework
+already resolved is reused, not recomputed:
+
+| Adapter                                     | `ctx`                                                          |
+| ------------------------------------------- | -------------------------------------------------------------- |
+| `createPass` (Elysia 1 and 2)               | Elysia's handler context, with what `derive` / `resolve` added |
+| `toHonoHandler`, `mountPanel` (Hono)        | `c`: read `c.get("user")`, `c.var`                             |
+| `toExpressMiddleware` (Express)             | `req`: `req.user` (passport), `req.res.locals`                 |
+| `toNodeHandler`, `startServer({ node })`    | the `IncomingMessage`                                          |
+| none (`Bun.serve`, `Elysia.mount`, Next.js) | `undefined`                                                    |
+
+`context` is `{ adapter, ctx }`, for a provider that serves more than one framework. Type `ctx` with
+the generic:
+
+```ts
+import type { Principal } from "@xtandard/kit/auth";
+import { delegatedAuth } from "@xtandard/kit/auth/delegated";
+
+// Elysia: derive the user once, before the product's plugin
+const app = new Elysia()
+  .derive(async ({ headers }) => ({ user: await sessionUser(headers.cookie) }))
+  .use(
+    flagsElysia({
+      auth: delegatedAuth<{ user: Principal | null }>({
+        authenticate: (_request, ctx) => ctx?.user ?? null,
+      }),
+      sourceStorage,
+    }),
+  );
+
+// Hono: a middleware sets it
+app.use(async (c, next) => {
+  c.set("user", await sessionUser(c));
+  await next();
+});
+const auth = delegatedAuth<Context<{ Variables: { user: Principal | null } }>>({
+  authenticate: (_request, c) => c?.get("user") ?? null,
+});
+
+// Express: passport's req.user, or res.locals
+const auth = delegatedAuth<express.Request>({
+  authenticate: (_request, req) => req?.user ?? req?.res?.locals.user ?? null,
+});
+```
+
+With Elysia, a hook on a parent app reaches a plugin's routes only if it is in their scope: register
+`derive` on the app before `.use(…)` (as above), or with `{ as: "global" }`. A resolver that takes
+only `request` keeps working; `ctx` is simply unused.
+
 ## In a product
 
 Products re-export these from their own subpaths (`@xtandard/webhooks/auth/basic`…) and pass their

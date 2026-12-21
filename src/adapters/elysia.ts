@@ -17,6 +17,9 @@
  * `server.requestIP(request)` (Elysia on Bun); it is read from the original
  * request, before any rebuild.
  *
+ * Both attach the Elysia context to the request they pass on (`requestContext(request)`, read by
+ * `delegatedAuth`), so a principal resolved by `derive` or `resolve` is reused.
+ *
  * `raw` forwards the untouched request, for routes declared with
  * `parse: "none"` (signature-verified webhook intake). `plugin` carries
  * `seed: prefix`, so two mounts with different prefixes aren't deduplicated by
@@ -35,6 +38,7 @@
 
 import { bunConnectionInfo } from "./bun.ts";
 import type { FetchHandler } from "./node.ts";
+import { setRequestContext } from "./request-context.ts";
 
 /** Options for {@link createPass}. */
 export interface CreatePassOptions {
@@ -93,15 +97,20 @@ export function createPass(options: CreatePassOptions): CreatePassResult {
       const headers = new Headers(r.headers);
       headers.delete("content-length");
       const body = rebuiltBody(ctx.body, headers);
-      return fetch(
-        new Request(r.url, { method: r.method, headers, ...(body !== undefined ? { body } : {}) }),
-        info,
-      );
+      const rebuilt = new Request(r.url, {
+        method: r.method,
+        headers,
+        ...(body !== undefined ? { body } : {}),
+      });
+      return fetch(setRequestContext(rebuilt, { adapter: "elysia", ctx }), info);
     }
-    return fetch(r, info);
+    return fetch(setRequestContext(r, { adapter: "elysia", ctx }), info);
   };
   const raw = async (ctx: { request: Request; server?: unknown }): Promise<Response> =>
-    fetch(ctx.request, bunConnectionInfo(ctx.request, ctx.server));
+    fetch(
+      setRequestContext(ctx.request, { adapter: "elysia", ctx }),
+      bunConnectionInfo(ctx.request, ctx.server),
+    );
   return {
     prefix,
     pass,
